@@ -3625,6 +3625,8 @@ int Tcl_AppInit(Tcl_Interp *inter)
      info("Native ROOM and legacy room.tcl cannot run together; use a clean rcfile\n");
      Tcl_Exit(EXIT_FAILURE);
    }
+   /* room.tcl's Save as ROOM then reads symbols from XSCHEM_LIBRARY_PATH, so this build can edit the file */
+   Tcl_SetVar(interp, "room_native", "1", TCL_GLOBAL_ONLY);
  }
 #endif
 
