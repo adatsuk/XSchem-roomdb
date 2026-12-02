@@ -253,8 +253,14 @@ proc room_write_sch_data {sch data} {
   close $fh
   # Re-baseline xschem's disk mtime tracker when we intentionally rewrote the open sch.
   if {[info commands xschem] ne ""} {
-    if {![catch {set cur [xschem get schname]}] && $cur eq $sch} {
-      catch {xschem set sch_mtime_sync 1}
+    if {![catch {set cur [xschem get schname]}]} {
+      set cur_n $cur
+      set sch_n $sch
+      catch {set cur_n [file normalize $cur]}
+      catch {set sch_n [file normalize $sch]}
+      if {$cur eq $sch || $cur_n eq $sch_n} {
+        catch {xschem set sch_mtime_sync 1}
+      }
     }
   }
 }
@@ -290,18 +296,26 @@ proc room_logical_schname {roompath {cell ""}} {
   if {$cell eq ""} {
     set cell [room_guess_cell_name $roompath]
   }
+  set ext ".sch"
+  if {[string match *.symbol.room $roompath]} {
+    set ext ".sym"
+  }
   if {$cell eq ""} {
-    return $roompath
+    set cell [file rootname [file tail $roompath]]
+    # foo.schematic.room → foo
+    if {[string match *.schematic $cell] || [string match *.symbol $cell]} {
+      set cell [file rootname $cell]
+    }
   }
   if {[info exists ::env(XSCHEM_NETLIST_DIR)] && $::env(XSCHEM_NETLIST_DIR) ne ""} {
     catch {file mkdir $::env(XSCHEM_NETLIST_DIR)}
-    set ext ".sch"
-    if {[string match *.symbol.room $roompath]} {
-      set ext ".sym"
-    }
     return [file join $::env(XSCHEM_NETLIST_DIR) ${cell}${ext}]
   }
-  return $roompath
+  # Never use the *.room path as xschem's schname: Qucs (and Door) save bumps
+  # that file's mtime and xschem then alerts "Has been changed since opening".
+  set payload [room_payload_dir $roompath]
+  catch {file mkdir $payload}
+  return [file join $payload ${cell}${ext}]
 }
 
 proc room_apply_cell_names {roompath {cell ""}} {
@@ -403,7 +417,11 @@ proc room_load_room_data {data roompath cell} {
     room_write_sch_data $logical $data
     xschem load $logical
     set schname [xschem get schname]
+  } else {
+    # Keep payload .sch in sync without tripping disk-mtime Alert (sch_mtime_sync).
+    catch {room_write_sch_data $logical $data}
   }
+  catch {xschem set sch_mtime_sync 1}
   room_set_binding $schname $roompath
   set ::room_active_roompath [room_norm_path $roompath]
   set ::room_active_cell $cell

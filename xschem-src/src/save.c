@@ -4277,7 +4277,21 @@ int load_schematic_from_buffer(const char *data, size_t len, const char *logical
     my_strncpy(xctx->current_name, rel_sym_path(logical_name), S(xctx->current_name));
   }
   if(reset_undo) {
-    xctx->time_last_modify = 0;
+    /* EnterNotify treats -1 as "no disk baseline". Using 0 here falsely trips
+     * "Has been changed since opening" whenever the logical sch/room path exists
+     * (common after Qucs saves the same *.schematic.room Xschem just opened). */
+    struct stat st;
+    const char *track = NULL;
+    if(logical_name && logical_name[0]) {
+      track = logical_name;
+    } else if(xctx->sch[xctx->currsch] && xctx->sch[xctx->currsch][0]) {
+      track = xctx->sch[xctx->currsch];
+    }
+    if(track && !stat(track, &st)) {
+      xctx->time_last_modify = st.st_mtime;
+    } else {
+      xctx->time_last_modify = -1;
+    }
     set_modify(0);
   }
   if(load_symbols) link_symbols_to_instances(-1);
