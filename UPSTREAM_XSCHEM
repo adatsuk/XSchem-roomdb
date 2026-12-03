@@ -1,0 +1,5 @@
+# Last synced tip of upstream Xschem (StefanSchippers/xschem).
+# Update this file when syncing xschem-src/ to a new upstream/master commit.
+REPO=StefanSchippers/xschem
+BRANCH=master
+SHA=d319e03f1ad56d98e1d4d61c42a822f25c6224be

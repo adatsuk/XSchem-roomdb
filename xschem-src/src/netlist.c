@@ -607,12 +607,12 @@ void netlist_options(int i)
 
   str = get_tok_value(xctx->inst[i].prop_ptr, "lvs_ignore", 0);
   if(str[0]) {
-    if(!strboolcmp(str, "true")) tclsetintvar("lvs_ignore", 1);
+    if(!strboolcmp(str, 1)) tclsetintvar("lvs_ignore", 1);
     else tclsetintvar("lvs_ignore", 0);
   }
   str = get_tok_value(xctx->inst[i].prop_ptr, "lvs_netlist", 0);
   if(str[0]) {
-    if(!strboolcmp(str, "true")) {
+    if(!strboolcmp(str, 1)) {
       tclsetintvar("lvs_netlist", 1);
       my_strdup(_ALLOC_ID_, &xctx->format, "lvs_format");
     }
@@ -624,13 +624,13 @@ void netlist_options(int i)
 
   str = get_tok_value(xctx->inst[i].prop_ptr, "top_is_subckt", 0);
   if(str[0]) {
-    if(!strboolcmp(str, "true")) tclsetintvar("top_is_subckt", 1);
+    if(!strboolcmp(str, 1)) tclsetintvar("top_is_subckt", 1);
     else tclsetintvar("top_is_subckt", 0);
   }
 
   str = get_tok_value(xctx->inst[i].prop_ptr, "spiceprefix", 0);
   if(str[0]) {
-    if(!strboolcmp(str, "false")) tclsetvar("spiceprefix", "0");
+    if(!strboolcmp(str, 0)) tclsetvar("spiceprefix", "0");
     else tclsetvar("spiceprefix", "1");
   }
 
@@ -847,7 +847,6 @@ static void name_generics()
   Instpinentry *iptr;
   int i,j, rects, generic_rects;
   char *type=NULL;
-  char *sig_type=NULL;
   xInstance * const inst = xctx->inst;
   int const instances = xctx->instances;
 
@@ -883,9 +882,9 @@ static void name_generics()
                 dbg(2, ("name_generics(): naming generic %s\n", inst[n].node[p]));
                 my_strdup(_ALLOC_ID_,  &inst[i].node[j], get_tok_value(inst[n].prop_ptr,"value",0) );
                 if(!for_netlist) {
-                  my_strdup(_ALLOC_ID_, &sig_type,"");
-                  bus_node_hash_lookup(inst[n].node[p],"", XINSERT, 1, sig_type,"", "","");
+                  bus_node_hash_lookup(inst[n].node[p],"", XINSERT, 1, "", "", "", "");
                 } else {
+                  char *sig_type=NULL;
                   my_strdup(_ALLOC_ID_, &sig_type,
                     get_tok_value(xctx->sym[inst[i].ptr].rect[GENERICLAYER][j-rects].prop_ptr, "sig_type", 0));
                   /* insert generic label in hash table as a port so it will not */
@@ -894,6 +893,7 @@ static void name_generics()
                   bus_node_hash_lookup(inst[n].node[p],
                     get_tok_value(xctx->sym[inst[i].ptr].rect[GENERICLAYER][j-rects].prop_ptr, "dir",0),
                     XINSERT, 1, sig_type,"", "","");
+                  my_free(_ALLOC_ID_, &sig_type);
                 }
               } /* end if(inst[iptr->n].node[iptr->pin] != NULL) */
             } /* end if( (iptr->x0==x0) && (iptr->y0==y0) ) */
@@ -952,7 +952,7 @@ static void set_lab_or_pin_inst_attr(int i, int j, const char *node)
         my_strdup(_ALLOC_ID_, &verilog_type,get_tok_value(xctx->inst[i].prop_ptr,"verilog_type",0));
         my_strdup(_ALLOC_ID_, &value,get_tok_value(xctx->inst[i].prop_ptr,"value",0));
         my_strdup(_ALLOC_ID_, &class,get_tok_value(xctx->inst[i].prop_ptr,"class",0));
-        my_strdup2(_ALLOC_ID_, &dir,
+        if(port) my_strdup2(_ALLOC_ID_, &dir,
               get_tok_value(xctx->sym[xctx->inst[i].ptr].rect[PINLAYER][0].prop_ptr, "dir",0));
       }
 
@@ -1174,10 +1174,10 @@ static int skip_wire2(int i, int lvs_ignore, int mask)
 { 
   int skip = 0;
   if(xctx->wire[i].flags & mask) {
-    dbg(1, ("i=%d flags=%d, mask=%d\n", i, xctx->wire[i].flags, mask));
+    /* dbg(1, ("i=%d flags=%d, mask=%d\n", i, xctx->wire[i].flags, mask)); */
     skip = 1;
   } else if(lvs_ignore && (xctx->wire[i].flags & LVS_IGNORE)) {
-    dbg(1, ("lvs_ignore is set, i=%d flags=%d\n", i, xctx->wire[i].flags));
+    /* dbg(1, ("lvs_ignore is set, i=%d flags=%d\n", i, xctx->wire[i].flags)); */
     skip = 1;
   }
   return skip;
@@ -1198,7 +1198,8 @@ int skip_wire(int i)
       skip =  skip_wire2(i, netlist_lvs_ignore, TEDAX_IGNORE);
   else skip = 0;
 
-  dbg(1, ("skip_wire(): wire %d skip=%d\n", i, skip));
+  /* dbg(1, ("skip_wire(): wire %d skip=%d\n", i, skip)); */
+  xctx->wire[i].flags |= skip ? SKIP : 0;
   return skip;
 }   
 
@@ -1509,10 +1510,23 @@ static int name_nodes_of_pins_labels_and_propagate()
             dbg(1, ("name_nodes_of_pins_labels_and_propagate(): ground node: %s\n",inst[i].node[0]));
             record_global_node(4,NULL, inst[i].node[0]);
           }
-          else if( !strboolcmp(global_node, "true")) {
+          else if( !strboolcmp(global_node, 1)) {
             dbg(1, ("name_nodes_of_pins_labels_and_propagate(): global node: %s\n",inst[i].node[0]));
             record_global_node(1,NULL, inst[i].node[0]);
           }
+        }
+
+
+        if(port) {
+          char *basename = NULL;
+          char *ptr;
+          my_mstrcat(_ALLOC_ID_, &basename, "[basename]", inst[i].node[0], NULL);
+          ptr = strchr(basename + 10, '['); /* find first '[' after "[basename]" */
+          if(ptr) {
+            *ptr = '\0';
+          }
+          bus_node_hash_lookup(basename, dir, XINSERT, port, sig_type, verilog_type, value, class);
+          my_free(_ALLOC_ID_, &basename);
         }
 
         /* do not count multiple labels/pins with same name */

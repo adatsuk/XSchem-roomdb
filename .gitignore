@@ -11,3 +11,9 @@ xschem-src/src/Makefile
 
 # Editor
 .vscode/
+
+_upstream_xschem/
+_xschem_up/
+_upstream_extract/
+_upstream_sync/
+

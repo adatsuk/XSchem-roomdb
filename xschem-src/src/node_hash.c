@@ -59,12 +59,19 @@ static Node_hashentry *node_hash_lookup(const char *token, const char *dir,int w
     Node_hashentry *entry = (Node_hashentry *)my_malloc(_ALLOC_ID_, sizeof( Node_hashentry ));
     entry->next = NULL;
     entry->token = entry->sig_type = entry->verilog_type =
-                   entry->value = entry->class = entry->orig_tok = NULL;
+                   entry->value = entry->class = entry->orig_tok = entry->basename = NULL;
     my_strdup(_ALLOC_ID_, &(entry->token),token);
     if(sig_type &&sig_type[0]) my_strdup(_ALLOC_ID_,  &(entry->sig_type), sig_type);
     if(verilog_type &&verilog_type[0]) my_strdup(_ALLOC_ID_,  &(entry->verilog_type), verilog_type);
     if(class && class[0]) my_strdup(_ALLOC_ID_,  &(entry->class), class);
-    if(orig_tok && orig_tok[0]) my_strdup(_ALLOC_ID_,  &(entry->orig_tok), orig_tok);
+    if(orig_tok && orig_tok[0]) {
+      char *ptr;
+      my_strdup(_ALLOC_ID_,  &(entry->orig_tok), orig_tok);
+      my_strdup(_ALLOC_ID_,  &(entry->basename), orig_tok);
+      ptr = strchr(entry->basename, '[');
+      if(ptr) *ptr = '\0';
+      dbg(1, ("node_hash_lookup(): orig_tok=%s, basename=%s\n", entry->orig_tok, entry->basename));
+    }
     if(value && value[0]) my_strdup(_ALLOC_ID_,  &(entry->value), value);
     entry->d.port=d.port;
     entry->d.in=d.in;
@@ -89,6 +96,7 @@ static Node_hashentry *node_hash_lookup(const char *token, const char *dir,int w
     my_free(_ALLOC_ID_, &entry->sig_type);
     my_free(_ALLOC_ID_, &entry->class);
     my_free(_ALLOC_ID_, &entry->orig_tok);
+    my_free(_ALLOC_ID_, &entry->basename);
     my_free(_ALLOC_ID_, &entry->value);
     my_free(_ALLOC_ID_, &entry);
     *preventry=saveptr;
@@ -173,6 +181,7 @@ static void node_hash_free_entry(Node_hashentry *entry)
     my_free(_ALLOC_ID_, &entry->sig_type);
     my_free(_ALLOC_ID_, &entry->class);
     my_free(_ALLOC_ID_, &entry->orig_tok);
+    my_free(_ALLOC_ID_, &entry->basename);
     my_free(_ALLOC_ID_, &entry->value);
     my_free(_ALLOC_ID_, &entry);
     entry = tmp;
@@ -207,6 +216,7 @@ int node_hash_copy(Xschem_ctx *dest, Xschem_ctx *source)
       my_strdup(_ALLOC_ID_, &new_node->value, sentry->value);
       my_strdup(_ALLOC_ID_, &new_node->class, sentry->class);
       my_strdup(_ALLOC_ID_, &new_node->orig_tok, sentry->orig_tok);
+      my_strdup(_ALLOC_ID_, &new_node->basename, sentry->basename);
       new_node->hash = sentry->hash;
       new_node->d = sentry->d;
       new_node->next = NULL;
@@ -231,52 +241,70 @@ int traverse_node_hash()
  {
   entry = xctx->node_table[i];
   while(entry)
-  {
-   if( !record_global_node(3, NULL, entry->token)) {
-     if(entry->d.out ==0  && entry->d.inout == 0)
-     {
-       my_snprintf(str, S(str), "Error: undriven node: %s", entry->token);
-       if(!xctx->netlist_count) bus_hilight_hash_lookup(entry->token, xctx->hilight_color, XINSERT_NOREPLACE);
-       if(incr_hi) incr_hilight_color();
-       statusmsg(str, 2);
-       err |= 1;
-     }
-     else if(entry->d.out + entry->d.inout + entry->d.in == 1)
-     {
-       my_snprintf(str, S(str), "Warning: open net: %s", entry->token);
-       if(!xctx->netlist_count) bus_hilight_hash_lookup(entry->token, xctx->hilight_color, XINSERT_NOREPLACE);
-       if(incr_hi) incr_hilight_color();
-       statusmsg(str,2);
-       if(tclgetboolvar("erc_open_net_is_error")) err |= 1;
-     }
-     else if(entry->d.out >=2 && entry->d.port>=0)  /*  era d.port>=2   03102001 */
-     {
-       my_snprintf(str, S(str), "Warning: shorted output node: %s", entry->token);
-       if(!xctx->netlist_count) bus_hilight_hash_lookup(entry->token, xctx->hilight_color, XINSERT_NOREPLACE);
-       if(incr_hi) incr_hilight_color();
-       statusmsg(str,2);
-       if(tclgetboolvar("erc_shorted_output_is_error")) err |= 1;
-     }
-     else if(entry->d.in ==0 && entry->d.inout == 0)
-     {
-       my_snprintf(str, S(str), "Warning: node: %s goes nowhere", entry->token);
-       if(!xctx->netlist_count) bus_hilight_hash_lookup(entry->token, xctx->hilight_color, XINSERT_NOREPLACE);
-       if(incr_hi) incr_hilight_color();
-       statusmsg(str,2);
-     }
-     else if(entry->d.out >=2 && entry->d.inout == 0 && entry->d.port>=0)  /*  era d.port>=2   03102001 */
-     {
-       my_snprintf(str, S(str), "Warning: shorted output node: %s", entry->token);
-       if(!xctx->netlist_count) bus_hilight_hash_lookup(entry->token, xctx->hilight_color, XINSERT_NOREPLACE);
-       if(incr_hi) incr_hilight_color();
-       statusmsg(str,2);
-       if(tclgetboolvar("erc_shorted_output_is_error")) err |= 1;
-     }
-   }
-   dbg(1, ("traverse_node_hash(): node: %s in=%d out=%d inout=%d port=%d\n",
-        entry->token, entry->d.in, entry->d.out, entry->d.inout, entry->d.port));
+  { 
+    if(strstr(entry->token, "[basename]") == entry->token) goto cont;
+    if( !record_global_node(3, NULL, entry->token)) {
+      char *basename = NULL;
+      char *ptr;
+      int basename_is_used_as_port = 0;
+      my_mstrcat(_ALLOC_ID_, &basename, "[basename]", entry->token, NULL);
+      ptr = strchr(basename + 10, '[');
+      if(ptr) *ptr = '\0';
+      if(bus_node_hash_lookup(basename, "", XLOOKUP, 0, "", "", "", "")) basename_is_used_as_port = 1;
+      my_free(_ALLOC_ID_, &basename);
 
-   entry = entry->next;
+      if(entry->d.port==0 && basename_is_used_as_port) 
+      {
+        my_snprintf(str, S(str), "Error: net %s has same basename as a port", entry->token);
+        if(!xctx->netlist_count) bus_hilight_hash_lookup(entry->token, xctx->hilight_color, XINSERT_NOREPLACE);
+        if(incr_hi) incr_hilight_color();
+        statusmsg(str, 2);
+        err |= 1;
+      }
+      else if(entry->d.out ==0  && entry->d.inout == 0)
+      {
+        my_snprintf(str, S(str), "Error: undriven node: %s", entry->token);
+        if(!xctx->netlist_count) bus_hilight_hash_lookup(entry->token, xctx->hilight_color, XINSERT_NOREPLACE);
+        if(incr_hi) incr_hilight_color();
+        statusmsg(str, 2);
+        err |= 1;
+      }
+      else if(entry->d.out + entry->d.inout + entry->d.in == 1)
+      {
+        my_snprintf(str, S(str), "Warning: open net: %s", entry->token);
+        if(!xctx->netlist_count) bus_hilight_hash_lookup(entry->token, xctx->hilight_color, XINSERT_NOREPLACE);
+        if(incr_hi) incr_hilight_color();
+        statusmsg(str,2);
+        if(tclgetboolvar("erc_open_net_is_error")) err |= 1;
+      }
+      else if(entry->d.out >=2 && entry->d.port>=0)  /*  era d.port>=2   03102001 */
+      {
+        my_snprintf(str, S(str), "Warning: shorted output node: %s", entry->token);
+        if(!xctx->netlist_count) bus_hilight_hash_lookup(entry->token, xctx->hilight_color, XINSERT_NOREPLACE);
+        if(incr_hi) incr_hilight_color();
+        statusmsg(str,2);
+        if(tclgetboolvar("erc_shorted_output_is_error")) err |= 1;
+      }
+      else if(entry->d.in ==0 && entry->d.inout == 0)
+      {
+        my_snprintf(str, S(str), "Warning: node: %s goes nowhere", entry->token);
+        if(!xctx->netlist_count) bus_hilight_hash_lookup(entry->token, xctx->hilight_color, XINSERT_NOREPLACE);
+        if(incr_hi) incr_hilight_color();
+        statusmsg(str,2);
+      }
+      else if(entry->d.out >=2 && entry->d.inout == 0 && entry->d.port>=0)  /*  era d.port>=2   03102001 */
+      {
+        my_snprintf(str, S(str), "Warning: shorted output node: %s", entry->token);
+        if(!xctx->netlist_count) bus_hilight_hash_lookup(entry->token, xctx->hilight_color, XINSERT_NOREPLACE);
+        if(incr_hi) incr_hilight_color();
+        statusmsg(str,2);
+        if(tclgetboolvar("erc_shorted_output_is_error")) err |= 1;
+      }
+    }
+    dbg(1, ("traverse_node_hash(): node: %s in=%d out=%d inout=%d port=%d\n",
+         entry->token, entry->d.in, entry->d.out, entry->d.inout, entry->d.port));
+    cont:
+    entry = entry->next;
   }
  }
  return err;

@@ -195,6 +195,7 @@ extern char win_temp_dir[PATH_MAX];
 #define TEDAX_SHORT 32768
 #define SPECTRE_SHORT 65536
 #define SPECTRE_IGNORE 131072
+#define SKIP 262144
 #define LVS_IGNORE (LVS_IGNORE_SHORT | LVS_IGNORE_OPEN)
 #define CADMAXGRIDPOINTS 512
 #define CADMAXHIER 40
@@ -796,6 +797,7 @@ typedef struct node_hashentry
   char *value;
   char *class;
   char *orig_tok;
+  char *basename; /* name without index: A[15] --> A */
   Drivers d;
 } Node_hashentry;
 
@@ -1661,9 +1663,6 @@ extern void mem_free_uslots(Undo_slot *uslot);
 extern void mem_delete_undo(void);
 extern void mem_clear_undo(void);
 extern int load_schematic(int load_symbol, const char *fname, int reset_undo, int alert);
-extern int load_schematic_from_buffer(const char *data, size_t len, const char *logical_name,
-                                      int load_symbols, int reset_undo);
-extern char *export_schematic_to_buffer(size_t *out_len);
 /* check if filename already in an open window/tab */
 extern int get_tab_or_window_number(const char *win_path);
 extern char *swap_tabs(void);
@@ -1801,13 +1800,15 @@ extern char **parse_cmd_string(const char *cmd, int *argc);
 extern int my_strncpy(char *d, const char *s, size_t n);
 extern int my_strcasecmp(const char *s1, const char *s2);
 extern double get_attr_val(const char *str);
-extern int strboolcmp(const char *str, const char *boolean);
+extern int strboolcmp(const char *str, int boolean);
 extern char *my_strcasestr(const char *haystack, const char *needle);
 extern double mylog10(double x);
 extern double mylog(double x);
 extern int my_strncasecmp(const char *s1, const char *s2, size_t n);
-extern char* strtolower(char* s);
-extern char* strtoupper(char* s);
+extern char *strtolower_len(char* str, size_t len);
+extern char *strtoupper_len(char* str, size_t len);
+extern char *strtolower(char* s);
+extern char *strtoupper(char* s);
 extern void *my_malloc(int id, size_t size);
 extern void my_realloc(int id, void *ptr,size_t size);
 extern void *my_calloc(int id, size_t nmemb, size_t size);

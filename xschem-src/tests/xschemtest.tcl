@@ -69,7 +69,7 @@ proc test_windows { {tabs 0} {destroy 1} } {
     puts "test multiple windows: $res"
   }
   if {$destroy} {
-    after 2000
+    after 500
     xschem new_schematic destroy_all
     xschem clear force
   }
@@ -77,7 +77,7 @@ proc test_windows { {tabs 0} {destroy 1} } {
 
 ## select all loaded schematic and paste 32 times in different places,
 ## check if number of elements after paste matches.
-proc copy_paste_test {{f mos_power_ampli.sch}} {
+proc copy_paste_test {{f mos_power_ampli.sch} {forceclear 1}} {
   xschem load [abs_sym_path $f]
   xschem zoom_box -18000 -18000 18000 18000
   xschem select_all
@@ -102,20 +102,19 @@ proc copy_paste_test {{f mos_power_ampli.sch}} {
     puts "Copy / paste 32 additional circuits: $m elements != $n * 33. FAIL"
   }
   xschem unselect_all
-  xschem clear force
+  if {$forceclear} {
+    xschem clear force
+  } else {
+    xschem clear
+  }
 }
 
 ## draw a grid of long vertical wires and small horizontal wire segments
 ## after a trim wire operation vertical wires are cut at intersection points.
-proc draw_trim_wiregrid {} {
+proc draw_trim_wiregrid {{clear 1}} {
   xschem unhilight_all
   xschem clear force
   xschem set no_undo 1
-  for {set i 0} {$i < 129} {incr i} {
-    set x [expr {$i * 40.0}]
-    set y [expr {128.0*40}]
-    xschem wire $x 0 $x $y
-  }
   for {set i 0} {$i < 129} {incr i} {
     for {set j 0} {$j < 128} {incr j} {
       set x1 [expr {$j * 40}]
@@ -123,6 +122,11 @@ proc draw_trim_wiregrid {} {
       set y [expr {$i * 40}]
       xschem wire $x1 $y $x2 $y
     }
+  }
+  for {set i 0} {$i < 129} {incr i} {
+    set x [expr {$i * 40.0}]
+    set y [expr {128.0*40}]
+    xschem wire $x 0 $x $y
   }
   xschem set no_undo 0
   xschem zoom_full
@@ -133,8 +137,17 @@ proc draw_trim_wiregrid {} {
   set n [xschem get lastsel]
   xschem unselect_all
   ## if all wires trimmed correctly we should have 129*128*2 = 33024 segments.
-  if {$n == 33024} { puts "Trim wire test: $n segments, OK"} else { puts "Trim wire test FAIL, $n segments"}
-  xschem clear force
+
+  set nw [xschem get wires]
+  set fail 0
+  ## all trimmed segments should have length=40
+  for {set i 0} { $i < $nw} {incr i} {
+    lassign [xschem wire_coord $i] x1 y1 x2 y2
+    set len [expr {($x2 - $x1) * ($x2 - $x1) + ($y2 - $y1) * ($y2 - $y1)}]
+    if {$len != 1600} {set fail 1}
+  }
+  if {!$fail && $n == 33024} { puts "Trim wire test: $n segments, OK"} else { puts "Trim wire test FAIL, $n segments"}
+  if {$clear} {xschem clear force}
 }
 
 
@@ -190,27 +203,32 @@ proc test_xschem_simulation {{f simulate_ff.sch}} {
 proc netlist_test {} {
   global netlist_dir
   foreach {f t h} {
-    rom8k.sch               spice        33778382
-    greycnt.sch             verilog    1945914565
-    autozero_comp.sch       spice      4088769413
-    test_generators.sch     spice      2372200619
-    inst_sch_select.sch     spice      1842909154
-    test_bus_tap.sch        spice      1953773013
-    loading.sch             vhdl       2975204502
-    mos_power_ampli.sch     spice      2505489310
-    hierarchical_tedax.sch  tedax       998070173
-    LCC_instances.sch       spice       473865116
-    pcb_test1.sch           tedax      1925087189
-    test_doublepin.sch      spice       586121853
-    simulate_ff.sch         spice       574849766
-    test_symbolgen.sch      spice      4067585306
-    test_mosgen.sch         spice      1164161729
+    rom8k.sch                                     spice        33778382
+    greycnt.sch                                   verilog    1945914565
+    autozero_comp.sch                             spice      4088769413
+    test_generators.sch                           spice      2372200619
+    inst_sch_select.sch                           spice      1721741102
+    test_bus_tap.sch                              spice      1953773013
+    loading.sch                                   vhdl       2975204502
+    mos_power_ampli.sch                           spice      2505489310
+    hierarchical_tedax.sch                        tedax       998070173
+    LCC_instances.sch                             spice      1882195268
+    pcb_test1.sch                                 tedax      1925087189
+    test_doublepin.sch                            spice       586121853
+    test_parametric_ports/tb_param_ports_lcc.sch  spice      3752996922
+    test_parametric_ports/tb_param_ports_lcc.sch  verilog    1069054205
+    test_parametric_ports/tb_test_param_model.sch spice       461250319
+    test_parametric_ports/tb_buffer.sch           spice      4041990473
+    tb_test_evaluated_param.sch                   spice      1189251012
+    simulate_ff.sch                               spice       574849766
+    test_symbolgen.sch                            spice      4067585306
+    test_mosgen.sch                               spice      1164161729
   } {
     xschem set netlist_type $t
     xschem load [abs_sym_path $f]
     if {$t eq {verilog}} { set t v}
     if {$t eq {tedax}} { set t tdx}
-    set netlist_file $netlist_dir/[file rootname $f].$t
+    set netlist_file $netlist_dir/[file tail [file rootname $f]].$t
     file delete $netlist_file
     xschem netlist
     ## check netlist hashes, compare with gold hashes

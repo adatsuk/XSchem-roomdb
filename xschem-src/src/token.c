@@ -475,7 +475,187 @@ static void get_pin_and_attr(const char *token, char **pin_num_or_name, char **p
 /* bit: 2 = 1: same as bit 0 = 1, but remove surrounding "..." quotes, keep everything in between */
 /* with_quotes values used in xschem: 0  1  2  4  6 */
 
+#if 1
+const char *get_tok_value(const char *s, const char *tok, int with_quotes)
+{
+  static char *result = NULL;
+  static int size = 0;
+  static char *translated_tok = NULL;
+  const char *cand;
+  const char *after;
+  const char *p;
+  const char *vstart;
+  const char *chk;
+  size_t tok_len;
+  size_t vlen;
+  int quote, escape;
+  int val_quote, val_escape, value_pos;
+  int has_special, space;
+  char c;
 
+  xctx->tok_size = 0;
+
+  if (s == NULL) {
+    if (tok == NULL) {
+      my_free(_ALLOC_ID_, &result);
+      my_free(_ALLOC_ID_, &translated_tok);
+      size = 0;
+      dbg(2, ("get_tok_value(): clear static data\n"));
+    }
+    return "";
+  }
+  if (!tok || !tok[0]) return "";
+
+  dbg(1, ("s=\n%s\n  tok=%s\n  wq=%d\n", s, tok, with_quotes));
+  tok_len = strlen(tok);
+  cand = s;
+
+  while ((cand = strstr(cand, tok)) != NULL) {
+    /* 1. Left boundary: start of string or preceded by delimiter */
+    if (cand == s || SPACE(cand[-1])) {
+      after = cand + tok_len;
+      /* 2. Right boundary: '=' or delimiter */
+      if (*after == '=' || SPACE(*after)) {
+        /* 3. Check if inside quotes: fast check if any quote exists before cand */
+        if (memchr(s, '"', (size_t)(cand - s)) != NULL) {
+          quote = 0;
+          escape = 0;
+          chk = s;
+          while (chk < cand) {
+            if (*chk == '"' && !escape) quote = !quote;
+            escape = (*chk == '\\' && !escape);
+            chk++;
+          }
+          if (quote) {
+            cand++;
+            continue;
+          }
+        }
+
+        /* Found matching token */
+        p = after;
+        while (*p == ' ' || *p == '\t' || *p == '\n' || *p == ';') p++;
+
+        if (*p == '=') {
+          p++; /* Skip '=' */
+          while (*p == ' ' || *p == '\t' || *p == '\n' || *p == ';') p++;
+
+          xctx->tok_size = tok_len;
+
+          if (size == 0) {
+            size = CADCHUNKALLOC;
+            my_realloc(_ALLOC_ID_, &result, size);
+          }
+
+          /* Fast path for unquoted values without backslashes or quotes */
+          if (*p != '"') {
+            vstart = p;
+            has_special = 0;
+            while (*p && !SPACE(*p)) {
+              if (*p == '\\' || *p == '"') has_special = 1;
+              p++;
+            }
+            if (!has_special) {
+              vlen = (size_t)(p - vstart);
+              if ((int)vlen >= size) {
+                size = (int)vlen + CADCHUNKALLOC;
+                my_realloc(_ALLOC_ID_, &result, size);
+              }
+              memcpy(result, vstart, vlen);
+              result[vlen] = '\0';
+
+              if (vlen == 0 && *p == '\0') {
+                xctx->tok_size = 0;
+              }
+
+              if (with_quotes & 2) {
+                dbg(1, ("  return: |%s|, size=%d\n", result, xctx->tok_size));
+                return result;
+              } else if (strncmp(result, "tcleval(", 8) == 0) {
+                my_strdup2(_ALLOC_ID_, &translated_tok, tcl_hook2(result));
+                dbg(1, ("  return: |%s|, size=%d\n", translated_tok, xctx->tok_size));
+                return translated_tok;
+              } else {
+                dbg(1, ("  return: |%s|, size=%d\n", result, xctx->tok_size));
+                return result;
+              }
+            }
+            p = vstart; /* Fallback to general parser if special chars exist */
+          }
+
+          /* General path for quoted or escaped values */
+          val_quote = 0;
+          val_escape = 0;
+          value_pos = 0;
+
+          while (*p) {
+            c = *p++;
+            space = SPACE(c);
+
+            if (c == '"' && !val_escape) val_quote = !val_quote;
+            if (space && !val_quote && !val_escape) break;
+
+            if (value_pos >= size - 1) {
+              size += CADCHUNKALLOC;
+              my_realloc(_ALLOC_ID_, &result, size);
+            }
+
+            if (with_quotes & 1) {
+              result[value_pos++] = c;
+            } else if ((with_quotes & 4) && (val_escape || c != '"')) {
+              result[value_pos++] = c;
+            } else if (val_escape || (c != '\\' && c != '"')) {
+              result[value_pos++] = c;
+            }
+
+            val_escape = (c == '\\' && !val_escape);
+          }
+
+          result[value_pos] = '\0';
+
+          if (value_pos == 0 && *p == '\0') {
+            xctx->tok_size = 0;
+          }
+
+          if (with_quotes & 2) {
+            dbg(1, ("  return: |%s|, size=%d\n", result, xctx->tok_size));
+            return result;
+          } else if (strncmp(result, "tcleval(", 8) == 0) {
+            my_strdup2(_ALLOC_ID_, &translated_tok, tcl_hook2(result));
+            dbg(1, ("  return: |%s|, size=%d\n", translated_tok, xctx->tok_size));
+            return translated_tok;
+          } else {
+            dbg(1, ("  return: |%s|, size=%d\n", result, xctx->tok_size));
+            return result;
+          }
+        } else {
+          /* Token without value */
+          xctx->tok_size = tok_len;
+          if (size == 0) {
+            size = CADCHUNKALLOC;
+            my_realloc(_ALLOC_ID_, &result, size);
+          }
+          result[0] = '\0';
+          dbg(1, ("  return: |%s|, size=%d\n", result, xctx->tok_size));
+          return result;
+          break;
+        }
+      }
+    }
+    cand++;
+  }
+
+  if (size == 0) {
+    size = CADCHUNKALLOC;
+    my_realloc(_ALLOC_ID_, &result, size);
+  }
+  result[0] = '\0';
+  xctx->tok_size = 0;
+  dbg(1, ("  return: |%s|, size=%d\n", result, xctx->tok_size));
+  return result;
+}
+
+#else
 const char *get_tok_value(const char *s,const char *tok, int with_quotes)
 {
   static char *result=NULL;
@@ -501,7 +681,15 @@ const char *get_tok_value(const char *s,const char *tok, int with_quotes)
     }
     return "";
   }
-  if(!tok || !strstr(s, tok)) return "";
+
+  if (!tok || !tok[0]) return "";
+
+  dbg(1, ("s=\n%s\n  tok=%s\n  wq=%d\n", s, tok, with_quotes));
+
+  if(!strstr(s, tok)) {
+    dbg(1, ("  return: |%s|, size=%d\n", "", xctx->tok_size));
+    return "";
+  }
   if( size == 0 ) {
     sizetok = size = CADCHUNKALLOC;
     my_realloc(_ALLOC_ID_, &result, size);
@@ -530,6 +718,7 @@ const char *get_tok_value(const char *s,const char *tok, int with_quotes)
     if(state==TOK_TOKEN) {
       if(!cmp) { /* previous token matched search and was without value, return xctx->tok_size */
         result[0] = '\0';
+        dbg(1, ("  return: |%s|, size=%d\n", result, xctx->tok_size));
         return result;
       }
       /* if( (with_quotes & 1) || escape || (c != '\\' && c != '"')) token[token_pos++]=(char)c; */
@@ -553,9 +742,11 @@ const char *get_tok_value(const char *s,const char *tok, int with_quotes)
       result[value_pos]='\0';
       if( !cmp ) {
         if(with_quotes & 2) {
+          dbg(1, ("  return: |%s|, size=%d\n", result, xctx->tok_size));
           return result;
         } else {
           my_strdup2(_ALLOC_ID_, &translated_tok, tcl_hook2(result));
+          dbg(1, ("  return: |%s|, size=%d\n", translated_tok, xctx->tok_size));
           return translated_tok;
         }
       }
@@ -565,11 +756,13 @@ const char *get_tok_value(const char *s,const char *tok, int with_quotes)
     escape = (c=='\\' && !escape);
     if(c=='\0') {
       result[0]='\0';
-      xctx->tok_size = 0;
+      if(!(state == TOK_ENDTOK) || cmp) xctx->tok_size = 0;
+      dbg(1, ("  return: |%s|, size=%d\n", result, xctx->tok_size));
       return result;
     }
   }
 }
+#endif
 
 /* return template string excluding name=... and token=value where token listed in extra */
 /* drop spiceprefix attribute */
@@ -1126,7 +1319,7 @@ static void print_vhdl_primitive(FILE *fd, int inst) /* netlist  primitives, 200
     for(i=0;i<no_of_pins; ++i)
     {
       char *prop = (xctx->inst[inst].ptr + xctx->sym)->rect[PINLAYER][i].prop_ptr;
-      if(strboolcmp(get_tok_value(prop,"vhdl_ignore",0), "true")) {
+      if(strboolcmp(get_tok_value(prop,"vhdl_ignore",0), 1)) {
         const char *name = get_tok_value(prop,"name",0);
         if(!int_hash_lookup(&table, name, 1, XINSERT_NOREPLACE)) {
           if(!first) my_mstrcat(_ALLOC_ID_, &result, " , ", NULL);
@@ -1142,7 +1335,7 @@ static void print_vhdl_primitive(FILE *fd, int inst) /* netlist  primitives, 200
     for(i=0;i<no_of_pins; ++i) {
      xSymbol *ptr = xctx->inst[inst].ptr + xctx->sym;
      if(!strcmp( get_tok_value(ptr->rect[PINLAYER][i].prop_ptr,"name",0), token+2)) {
-       if(strboolcmp(get_tok_value(ptr->rect[PINLAYER][i].prop_ptr,"vhdl_ignore",0), "true")) {
+       if(strboolcmp(get_tok_value(ptr->rect[PINLAYER][i].prop_ptr,"vhdl_ignore",0), 1)) {
          str_ptr =  net_name(inst,i, &multip, 0, 1);
          my_mstrcat(_ALLOC_ID_, &result, "----pin(", str_ptr, ") ", NULL);
        }
@@ -1203,7 +1396,7 @@ static void print_vhdl_primitive(FILE *fd, int inst) /* netlist  primitives, 200
        const char *si;
        char *prop = (xctx->inst[inst].ptr + xctx->sym)->rect[PINLAYER][n].prop_ptr;
        si  = get_tok_value(prop, "verilog_ignore",0);
-       if(strboolcmp(si, "true")) {
+       if(strboolcmp(si, 1)) {
          str_ptr =  net_name(inst,n, &multip, 0, 1);
          my_mstrcat(_ALLOC_ID_, &result, "----pin(", str_ptr, ") ", NULL);
        }
@@ -1696,7 +1889,7 @@ void print_vhdl_element(FILE *fd, int inst)
   int_hash_init(&table, 37);
   for(i=0;i<no_of_pins; ++i)
   {
-    if(strboolcmp(get_tok_value(pinptr[i].prop_ptr,"vhdl_ignore",0), "true")) {
+    if(strboolcmp(get_tok_value(pinptr[i].prop_ptr,"vhdl_ignore",0), 1)) {
       const char *name = get_tok_value(pinptr[i].prop_ptr, "name", 0);
       if(!int_hash_lookup(&table, name, 1, XINSERT_NOREPLACE)) {
         if( (str_ptr =  net_name(inst,i, &multip, 0, 1)) )
@@ -1933,7 +2126,7 @@ void print_tedax_subckt(FILE *fd, int symbol)
 
   for(i=0;i<no_of_pins; ++i)
   {
-    if(strboolcmp(get_tok_value(xctx->sym[symbol].rect[PINLAYER][i].prop_ptr,"tedax_ignore",0), "true")) {
+    if(strboolcmp(get_tok_value(xctx->sym[symbol].rect[PINLAYER][i].prop_ptr,"tedax_ignore",0), 1)) {
       str_ptr=
         expandlabel(get_tok_value(xctx->sym[symbol].rect[PINLAYER][i].prop_ptr,"name",0), NULL);
       fprintf(fd, "%s ", str_ptr);
@@ -1993,7 +2186,7 @@ int has_included_subcircuit(int inst, int symbol, char **result)
     str_hash_init(&table, 6247);
     for(i = 0;i < no_of_pins; ++i) {
       char *prop = (xctx->inst[inst].ptr + xctx->sym)->rect[PINLAYER][i].prop_ptr;
-      int spice_ignore = !strboolcmp(get_tok_value(prop, "spice_ignore", 0), "true");
+      int spice_ignore = !strboolcmp(get_tok_value(prop, "spice_ignore", 0), 1);
       const char *name = get_tok_value(prop, "name", 0);
       if(!spice_ignore) {
         char *pin, *pin_save;
@@ -2165,7 +2358,7 @@ void print_spice_subckt_nodes(FILE *fd, int symbol)
      int_hash_init(&table, 37);
      for(i=0;i<no_of_pins; ++i)
      {
-       if(strboolcmp(get_tok_value(xctx->sym[symbol].rect[PINLAYER][i].prop_ptr,"spice_ignore",0), "true")) {
+       if(strboolcmp(get_tok_value(xctx->sym[symbol].rect[PINLAYER][i].prop_ptr,"spice_ignore",0), 1)) {
          char *name = NULL;
          char *tr_name = NULL;
          my_strdup2(_ALLOC_ID_, &name, get_tok_value(xctx->sym[symbol].rect[PINLAYER][i].prop_ptr,"name",0));
@@ -2188,7 +2381,7 @@ void print_spice_subckt_nodes(FILE *fd, int symbol)
        prop = xctx->sym[symbol].rect[PINLAYER][i].prop_ptr;
        if(!strcmp(get_tok_value(prop, "name",0), token + 2)) break;
      }
-     if(i<no_of_pins && strboolcmp(get_tok_value(prop,"spice_ignore",0), "true")) {
+     if(i<no_of_pins && strboolcmp(get_tok_value(prop,"spice_ignore",0), 1)) {
        /* fprintf(fd, "%s ", expandlabel(token+2, &multip)); */
        my_mstrcat(_ALLOC_ID_, &result, expandlabel(token+2, &multip), " ", NULL);
      }
@@ -2200,7 +2393,7 @@ void print_spice_subckt_nodes(FILE *fd, int symbol)
      get_pin_and_attr(token, &pin_num_or_name, &pin_attr);
      pin_number = get_sym_pin_number(symbol, pin_num_or_name);
      if(pin_number >= 0 && pin_number < no_of_pins) {
-       if(strboolcmp(get_tok_value(xctx->sym[symbol].rect[PINLAYER][pin_number].prop_ptr,"spice_ignore",0), "true")) {
+       if(strboolcmp(get_tok_value(xctx->sym[symbol].rect[PINLAYER][pin_number].prop_ptr,"spice_ignore",0), 1)) {
        str_ptr =  get_tok_value(xctx->sym[symbol].rect[PINLAYER][pin_number].prop_ptr,"name",0);
        /* fprintf(fd, "%s ",  expandlabel(str_ptr, &multip)); */
        my_mstrcat(_ALLOC_ID_, &result, expandlabel(str_ptr, &multip), " ", NULL);
@@ -2332,7 +2525,7 @@ void print_spectre_subckt_nodes(FILE *fd, int symbol)
      int_hash_init(&table, 37);
      for(i=0;i<no_of_pins; ++i)
      {
-       if(strboolcmp(get_tok_value(xctx->sym[symbol].rect[PINLAYER][i].prop_ptr,"spectre_ignore",0), "true")) {
+       if(strboolcmp(get_tok_value(xctx->sym[symbol].rect[PINLAYER][i].prop_ptr,"spectre_ignore",0), 1)) {
          const char *name = get_tok_value(xctx->sym[symbol].rect[PINLAYER][i].prop_ptr,"name",0);
          if(!int_hash_lookup(&table, name, 1, XINSERT_NOREPLACE)) {
            str_ptr= expandlabel(name, &multip);
@@ -2349,7 +2542,7 @@ void print_spectre_subckt_nodes(FILE *fd, int symbol)
        prop = xctx->sym[symbol].rect[PINLAYER][i].prop_ptr;
        if(!strcmp(get_tok_value(prop, "name",0), token + 2)) break;
      }
-     if(i<no_of_pins && strboolcmp(get_tok_value(prop,"spectre_ignore",0), "true")) {
+     if(i<no_of_pins && strboolcmp(get_tok_value(prop,"spectre_ignore",0), 1)) {
        /* fprintf(fd, "%s ", expandlabel(token+2, &multip)); */
        my_mstrcat(_ALLOC_ID_, &result, expandlabel(token+2, &multip), " ", NULL);
      }
@@ -2361,7 +2554,7 @@ void print_spectre_subckt_nodes(FILE *fd, int symbol)
      get_pin_and_attr(token, &pin_num_or_name, &pin_attr);
      pin_number = get_sym_pin_number(symbol, pin_num_or_name);
      if(pin_number >= 0 && pin_number < no_of_pins) {
-       if(strboolcmp(get_tok_value(xctx->sym[symbol].rect[PINLAYER][pin_number].prop_ptr,"spectre_ignore",0), "true")) {
+       if(strboolcmp(get_tok_value(xctx->sym[symbol].rect[PINLAYER][pin_number].prop_ptr,"spectre_ignore",0), 1)) {
        str_ptr =  get_tok_value(xctx->sym[symbol].rect[PINLAYER][pin_number].prop_ptr,"name",0);
        /* fprintf(fd, "%s ",  expandlabel(str_ptr, &multip)); */
        my_mstrcat(_ALLOC_ID_, &result, expandlabel(str_ptr, &multip), " ", NULL);
@@ -2548,7 +2741,7 @@ int print_spice_element(FILE *fd, int inst)
 
         const char *sc = get_tok_value(xctx->inst[inst].prop_ptr, "savecurrent", 0);
         if(!sc[0]) sc = get_tok_value(template, "savecurrent", 0);
-        if(!strboolcmp(sc , "true")) {
+        if(!strboolcmp(sc , 1)) {
           my_mstrcat(_ALLOC_ID_, &result, "\n.save I( ?1 ", instname, " )", NULL);
         }
       }
@@ -2570,7 +2763,7 @@ int print_spice_element(FILE *fd, int inst)
           for(i=0;i<no_of_pins; ++i)
           {
             char *prop = (xctx->inst[inst].ptr + xctx->sym)->rect[PINLAYER][i].prop_ptr;
-            int spice_ignore = !strboolcmp(get_tok_value(prop, "spice_ignore", 0), "true");
+            int spice_ignore = !strboolcmp(get_tok_value(prop, "spice_ignore", 0), 1);
             const char *name = get_tok_value(prop, "name", 0);
             if(!spice_ignore) {
               if(!int_hash_lookup(&table, name, 1, XINSERT_NOREPLACE)) {
@@ -2587,7 +2780,7 @@ int print_spice_element(FILE *fd, int inst)
         for(i=0;i<no_of_pins; ++i) {
           char *prop = (xctx->inst[inst].ptr + xctx->sym)->rect[PINLAYER][i].prop_ptr;
           if (!strcmp( get_tok_value(prop,"name",0), token+2)) {
-            if(strboolcmp(get_tok_value(prop,"spice_ignore",0), "true")) {
+            if(strboolcmp(get_tok_value(prop,"spice_ignore",0), 1)) {
               str_ptr =  net_name(inst,i, &multip, 0, 1);
 
               my_mstrcat(_ALLOC_ID_, &result, "?", my_itoa(multip), " ", str_ptr, " ", NULL);
@@ -2648,7 +2841,7 @@ int print_spice_element(FILE *fd, int inst)
           const char *si;
           char *prop = (xctx->inst[inst].ptr + xctx->sym)->rect[PINLAYER][n].prop_ptr;
           si  = get_tok_value(prop, "spice_ignore",0);
-          if(strboolcmp(si, "true")) {
+          if(strboolcmp(si, 1)) {
             str_ptr =  net_name(inst,n, &multip, 0, 1);
 
             my_mstrcat(_ALLOC_ID_, &result, "?", my_itoa(multip), " ", str_ptr, " ", NULL);
@@ -2940,7 +3133,7 @@ int print_spectre_element(FILE *fd, int inst)
 
         const char *sc = get_tok_value(xctx->inst[inst].prop_ptr, "savecurrent", 0);
         if(!sc[0]) sc = get_tok_value(template, "savecurrent", 0);
-        if(!strboolcmp(sc , "true")) {
+        if(!strboolcmp(sc , 1)) {
           my_mstrcat(_ALLOC_ID_, &result, "\n.save I( ?1 ", instname, " )", NULL);
         }
       }
@@ -2961,7 +3154,7 @@ int print_spectre_element(FILE *fd, int inst)
         for(i=0;i<no_of_pins; ++i)
         {
           char *prop = (xctx->inst[inst].ptr + xctx->sym)->rect[PINLAYER][i].prop_ptr;
-          int spectre_ignore = !strboolcmp(get_tok_value(prop, "spectre_ignore", 0), "true");
+          int spectre_ignore = !strboolcmp(get_tok_value(prop, "spectre_ignore", 0), 1);
           const char *name = get_tok_value(prop, "name", 0);
           if(!spectre_ignore) {
             if(!int_hash_lookup(&table, name, 1, XINSERT_NOREPLACE)) {
@@ -2977,7 +3170,7 @@ int print_spectre_element(FILE *fd, int inst)
         for(i=0;i<no_of_pins; ++i) {
           char *prop = (xctx->inst[inst].ptr + xctx->sym)->rect[PINLAYER][i].prop_ptr;
           if (!strcmp( get_tok_value(prop,"name",0), token+2)) {
-            if(strboolcmp(get_tok_value(prop,"spectre_ignore",0), "true")) {
+            if(strboolcmp(get_tok_value(prop,"spectre_ignore",0), 1)) {
               str_ptr =  net_name(inst,i, &multip, 0, 1);
 
               my_mstrcat(_ALLOC_ID_, &result, "?", my_itoa(multip), " ", str_ptr, " ", NULL);
@@ -3038,7 +3231,7 @@ int print_spectre_element(FILE *fd, int inst)
           const char *si;
           char *prop = (xctx->inst[inst].ptr + xctx->sym)->rect[PINLAYER][n].prop_ptr;
           si  = get_tok_value(prop, "spectre_ignore",0);
-          if(strboolcmp(si, "true")) {
+          if(strboolcmp(si, 1)) {
             str_ptr =  net_name(inst,n, &multip, 0, 1);
 
             my_mstrcat(_ALLOC_ID_, &result, "?", my_itoa(multip), " ", str_ptr, " ", NULL);
@@ -3517,7 +3710,7 @@ void print_tedax_element(FILE *fd, int inst)
         const char *si;
         char *prop = (xctx->inst[inst].ptr + xctx->sym)->rect[PINLAYER][n].prop_ptr;
         si  = get_tok_value(prop, "tedax_ignore",0);
-        if(strboolcmp(si, "true")) {
+        if(strboolcmp(si, 1)) {
           str_ptr =  net_name(inst,n, &multip, 0, 1);
           fprintf(fd, "%s", str_ptr);
         }
@@ -3730,7 +3923,7 @@ static void print_verilog_primitive(FILE *fd, int inst) /* netlist switch level 
      int first = 1;
      int_hash_init(&table, 37);
      for(i=0;i<no_of_pins; ++i) {
-       if(strboolcmp(get_tok_value(xctx->sym[symbol].rect[PINLAYER][i].prop_ptr,"verilog_ignore",0), "true")) {
+       if(strboolcmp(get_tok_value(xctx->sym[symbol].rect[PINLAYER][i].prop_ptr,"verilog_ignore",0), 1)) {
          const char *name = get_tok_value(xctx->sym[symbol].rect[PINLAYER][i].prop_ptr,"name",0);
          if(!int_hash_lookup(&table, name, 1, XINSERT_NOREPLACE)) {
            if(!first) my_mstrcat(_ALLOC_ID_, &result, " , ", NULL);
@@ -3806,7 +3999,7 @@ static void print_verilog_primitive(FILE *fd, int inst) /* netlist switch level 
         const char *si;
         char *prop = (xctx->inst[inst].ptr + xctx->sym)->rect[PINLAYER][n].prop_ptr;
         si  = get_tok_value(prop, "verilog_ignore",0);
-        if(strboolcmp(si, "true")) {
+        if(strboolcmp(si, 1)) {
           str_ptr =  net_name(inst,n, &multip, 0, 1);
           my_mstrcat(_ALLOC_ID_, &result, "----pin(", str_ptr, ") ", NULL);
         }
@@ -4062,7 +4255,7 @@ void print_verilog_element(FILE *fd, int inst)
  for(i=0;i<no_of_pins; ++i)
  {
    xSymbol *ptr = xctx->inst[inst].ptr + xctx->sym;
-   if(strboolcmp(get_tok_value(ptr->rect[PINLAYER][i].prop_ptr,"verilog_ignore",0), "true")) {
+   if(strboolcmp(get_tok_value(ptr->rect[PINLAYER][i].prop_ptr,"verilog_ignore",0), 1)) {
      char *res = NULL;
      my_strdup2(_ALLOC_ID_, &pin_name, get_tok_value(ptr->rect[PINLAYER][i].prop_ptr, "name", 0));
      translate3( pin_name, -1, 1, xctx->inst[inst].prop_ptr, NULL, NULL, NULL, &res);
@@ -4714,7 +4907,7 @@ void substitute_predefined_token(char **token, int inst, int engineering)
         for(i=0;i<no_of_pins; ++i) {
           char *prop = (xctx->inst[inst].ptr + xctx->sym)->rect[PINLAYER][i].prop_ptr;
           if (!strcmp( get_tok_value(prop,"name",0), (*token)+2)) {
-            if(strboolcmp(get_tok_value(prop,"spice_ignore",0), "true")) {
+            if(strboolcmp(get_tok_value(prop,"spice_ignore",0), 1)) {
               const char *str_ptr =  net_name(inst,i, &multip, 0, 0);
               my_strdup2(_ALLOC_ID_, token, str_ptr);
             }
@@ -5464,6 +5657,8 @@ const char *translate(int inst, const char *s, char **result)
 
       else if(!sp_prefix && !strcmp(value1, "@spiceprefix")) {
         /* add nothing, prevent going into the general else {...} case */
+        my_strdup2(_ALLOC_ID_, &value1, "");
+        xctx->tok_size = 0;
       }
  
 
@@ -5714,6 +5909,7 @@ const char *translate3(const char *s, int inst, int eat_escapes, const char *s1,
  register int c, state=TOK_BEGIN, space;
  char *token=NULL;
  char *value1 = NULL;
+ char *value2 = NULL;
  size_t sizetok=0;
  size_t token_pos=0;
  const char *value;
@@ -5759,19 +5955,19 @@ const char *translate3(const char *s, int inst, int eat_escapes, const char *s1,
 
    for(i = 1; i <= 4; i++) {
      if(!found_value && sptr[i]) {
-       value=get_tok_value(sptr[i], value1+1, 0);
-       dbg(1, ("translate3(): i=%d, value=%s\n", i, value));
+       my_strdup2(_ALLOC_ID_, &value2, get_tok_value(sptr[i], value1+1, 0));
+       value = value2;
+       dbg(1, ("translate3(): i=%d, value=%s, tok_size=%d\n", i, value, xctx->tok_size));
        if(xctx->tok_size) found_value = xctx->tok_size;
      }
      else if( sptr[i]) {
-       char *v = NULL;
        const char *newval;
-       my_strdup2(_ALLOC_ID_, &v, value);
-       newval = get_tok_value(sptr[i], v, 0);
+       newval = get_tok_value(sptr[i], value2, 0);
+       dbg(1, ("translate3(): sptr[%d]=%s, newval=%s\n", i, sptr[i], newval));
        if(xctx->tok_size) {
          value = newval;
        }
-       my_free(_ALLOC_ID_, &v);
+       dbg(1, ("translate3(): i=%d, value=%s, tok_size=%d\n", i, value, xctx->tok_size));
      }
    }
 
@@ -5803,9 +5999,10 @@ const char *translate3(const char *s, int inst, int eat_escapes, const char *s1,
    break;
   }
  } /* while(1) */
- dbg(2, ("translate3(): returning %s\n", result));
+ dbg(1, ("translate3(): returning %s\n", result));
  my_free(_ALLOC_ID_, &token);
  if(value1) my_free(_ALLOC_ID_, &value1);
+ if(value2) my_free(_ALLOC_ID_, &value2);
 
  /* if result is like: 'tcleval(some_string)' pass it thru tcl evaluation so expressions
   * can be calculated */

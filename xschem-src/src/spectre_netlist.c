@@ -99,7 +99,7 @@ static int spectre_netlist(FILE *fd, int spectre_stop )
        /* already done in global_spectre_netlist */
        if(!strcmp(type,"netlist_commands") && xctx->netlist_count==0) continue;
        if(xctx->netlist_count &&
-          !strboolcmp(get_tok_value(xctx->inst[i].prop_ptr, "only_toplevel", 0), "true")) continue;
+          !strboolcmp(get_tok_value(xctx->inst[i].prop_ptr, "only_toplevel", 0), 1)) continue;
        if(!strcmp(type,"netlist_commands")) {
          fprintf(fd,"//// begin user architecture code\n");
          print_spectre_element(fd, i) ;  /* this is the element line  */
@@ -342,11 +342,11 @@ int global_spectre_netlist(int global, int alert)  /* netlister driver */
    xctx->pop_undo(6, 0); /* use reserved slot 1 of undo stack */
    my_strdup(_ALLOC_ID_, &xctx->sch_path[xctx->currsch+1], xctx->sch_path[xctx->currsch]);
    my_strcat(_ALLOC_ID_, &xctx->sch_path[xctx->currsch+1], "->netlisting");
+   get_additional_symbols(1);
    xctx->sch_path_hash[xctx->currsch+1] = 0;
    xctx->currsch++;
    subckt_name=NULL;
    dbg(2, ("global_spectre_netlist(): last defined symbol=%d\n",xctx->symbols));
-   get_additional_symbols(1);
    for(i=0;i<xctx->symbols; ++i)
    {
     if(xctx->sym[i].flags & (SPICE_IGNORE | SPICE_SHORT)) continue;
@@ -380,14 +380,14 @@ int global_spectre_netlist(int global, int alert)  /* netlister driver */
          * will not be processed by *_block_netlist() */
         if(strcmp(get_tok_value(xctx->sym[i].prop_ptr, "default_schematic", 0), "ignore"))
           str_hash_lookup(&subckt_table, subckt_name, "", XINSERT);
-        if( split_f && strboolcmp(get_tok_value(xctx->sym[i].prop_ptr,"vhdl_netlist",0),"true")==0 )
+        if( split_f && strboolcmp(get_tok_value(xctx->sym[i].prop_ptr,"vhdl_netlist",0),1)==0 )
           err |= vhdl_block_netlist(fd, i, alert);
-        else if(split_f && strboolcmp(get_tok_value(xctx->sym[i].prop_ptr,"verilog_netlist",0),"true")==0 )
+        else if(split_f && strboolcmp(get_tok_value(xctx->sym[i].prop_ptr,"verilog_netlist",0),1)==0 )
           err |= verilog_block_netlist(fd, i, alert);
-        else if(split_f && strboolcmp(get_tok_value(xctx->sym[i].prop_ptr,"spice_netlist",0),"true")==0 )
+        else if(split_f && strboolcmp(get_tok_value(xctx->sym[i].prop_ptr,"spice_netlist",0),1)==0 )
           err |= spice_block_netlist(fd, i, alert);
         else
-          if( strboolcmp(get_tok_value(xctx->sym[i].prop_ptr,"spectre_primitive",0),"true") )
+          if( strboolcmp(get_tok_value(xctx->sym[i].prop_ptr,"spectre_primitive",0),1) )
             err |= spectre_block_netlist(fd, i, alert);
       }
     }
@@ -527,7 +527,7 @@ int spectre_block_netlist(FILE *fd, int i, int alert)
 
   split_f = tclgetboolvar("split_files");
 
-  if(!strboolcmp( get_tok_value(xctx->sym[i].prop_ptr,"spectre_stop",0),"true") )
+  if(!strboolcmp( get_tok_value(xctx->sym[i].prop_ptr,"spectre_stop",0),1) )
      spectre_stop=1;
   else
      spectre_stop=0;
@@ -599,7 +599,7 @@ int spectre_block_netlist(FILE *fd, int i, int alert)
       if(save_undo_table(xctx->current_name, NULL, XGET)) xctx->pop_undo(2, 0);
     }
 
-    get_additional_symbols(1);
+    if(!spectre_stop) get_additional_symbols(1);
     err |= spectre_netlist(fd, spectre_stop);  /* 20111113 added spectre_stop */
     err |= warning_overlapped_symbols(0);
     if(xctx->schspectreprop && xctx->schspectreprop[0]) {

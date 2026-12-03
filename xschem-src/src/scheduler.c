@@ -2933,8 +2933,15 @@ int xschem(ClientData clientdata, Tcl_Interp *interp, int argc, const char * arg
             if(!pin[0]) pin = "--ERROR--";
             if(argc > 3 && strcmp(argv[3], pin)) continue;
             if(first == 0) Tcl_AppendResult(interp, " ", NULL);
-            Tcl_AppendResult(interp, pin, " ",
-                  xctx->inst[inst].node && xctx->inst[inst].node[p] ? xctx->inst[inst].node[p] : "{}", NULL);
+            if(xctx->inst[inst].node && xctx->inst[inst].node[p]) {
+              if(strpbrk(xctx->inst[inst].node[p], "\n \t}")) {
+                Tcl_AppendResult(interp, pin, " {", xctx->inst[inst].node[p] , "}", NULL);
+              } else {
+                Tcl_AppendResult(interp, pin, " ", xctx->inst[inst].node[p] , NULL);
+              }
+            } else {
+              Tcl_AppendResult(interp, pin, " {}", NULL);
+            }
             first = 0;
           }
         }
@@ -3498,10 +3505,14 @@ int xschem(ClientData clientdata, Tcl_Interp *interp, int argc, const char * arg
       if(!xctx) {Tcl_SetResult(interp, not_avail, TCL_STATIC); return TCL_ERROR;}
       if(argc > 2) {
         int i;
+        int confirm = 1;
         for(i = 2; i < argc; i++) {
 
           if(!strcmp(argv[i], "-lastclosed")) {
             my_strncpy(f, tcleval("get_lastclosed"), S(f));
+          } else if(!strcmp(argv[i], "-noconfirm")) {
+            confirm = 0;
+            continue;
           } else if(!strcmp(argv[i], "-lastopened")) {
             my_strncpy(f, tcleval("get_lastopened"), S(f));
           } else if(!is_from_web(argv[i])) {
@@ -3513,13 +3524,21 @@ int xschem(ClientData clientdata, Tcl_Interp *interp, int argc, const char * arg
           }
           if(f[0]) {
            dbg(1, ("f=%s\n", f));
-           if(check_loaded(xctx, rel_sym_path(f))) {
+           if(confirm && check_loaded(xctx, rel_sym_path(f))) {
              char msg[PATH_MAX + 100];
+
+             #if 1
+             my_snprintf(msg, S(msg), "alert_ {Warning: %s is already open.\nProceed?} {} 0 1", f);
+             tcleval(msg);
+             if(strcmp(tclresult(), "1")) continue;
+             #else 
              my_snprintf(msg, S(msg),
                 "tk_messageBox -type okcancel -icon warning -parent [xschem get topwindow] "
                 "-message {Warning: %s already open.}", f);
              tcleval(msg);
              if(strcmp(tclresult(), "ok")) continue;
+             #endif
+             
            }
            new_schematic("create", "noconfirm", f, 1);
            tclvareval("update_recent_file {", f, "}", NULL);
@@ -6320,7 +6339,7 @@ int xschem(ClientData clientdata, Tcl_Interp *interp, int argc, const char * arg
         if(argc > 5 && !strcmp(argv[5], "fill")) {
           const char *attr = get_tok_value(r->prop_ptr,"fill", 0);
           if(!strcmp(attr, "full")) xctx->rect[c][n].fill = 2;
-          else if(!strboolcmp(attr, "false")) xctx->rect[c][n].fill = 0;
+          else if(!strboolcmp(attr, 0)) xctx->rect[c][n].fill = 0;
           else xctx->rect[c][n].fill = 1;
         }
         set_rect_extraptr(0, &xctx->rect[c][n]);
@@ -6972,7 +6991,7 @@ int xschem(ClientData clientdata, Tcl_Interp *interp, int argc, const char * arg
           if(!strcmp(argv[i], "-eat_escapes")) {
             if(argc > i + 1) {
               i++;
-              eat_escapes = !strboolcmp(argv[i], "true");
+              eat_escapes = !strboolcmp(argv[i], 1);
             }
           } else if(!strcmp(argv[i], "-inst")) {
             if(argc > i + 1) {
@@ -7198,7 +7217,7 @@ int xschem(ClientData clientdata, Tcl_Interp *interp, int argc, const char * arg
       if(argc > 2) {
         char *r = NULL;
         int n = atoi(argv[2]);
-        if(n > 0 && n < xctx->wires) {
+        if(n >= 0 && n < xctx->wires) {
           xWire * const wire = xctx->wire;
           my_mstrcat(_ALLOC_ID_, &r, dtoa(wire[n].x1), " ", NULL);
           my_mstrcat(_ALLOC_ID_, &r, dtoa(wire[n].y1), " ", NULL);

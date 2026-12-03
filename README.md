@@ -2,7 +2,7 @@
 
 Xschem workspace integrated with [ROOM](https://github.com/IHP-GmbH/Room) (CommonDB): open `.schematic.room` / `.symbol.room` in the editor, round-trip through `roomtcl.so`, and Qucs symbol placeholders for cross-tool schematics.
 
-This repository is a standalone fork of the LibMan/Xschem integration layer plus a vendored [xschem](https://github.com/StefanSchippers/xschem) tree under `xschem-src/` (upstream `master`, **3.4.8RC**).
+This repository is a standalone fork of the LibMan/Xschem integration layer plus a vendored [xschem](https://github.com/StefanSchippers/xschem) tree under `xschem-src/` (upstream `master`, **3.4.8RC**; tip SHA in `UPSTREAM_XSCHEM`).
 
 ## Layout
 
@@ -54,6 +54,8 @@ GitHub Actions (`.github/workflows/ci.yaml`) on **Rocky Linux 8** (RHEL 8 compat
 - packages a portable **`xschem-rocky8`** tar.gz (artifact), runnable via `./xschem-run.sh`
 
 Manual run: **Actions → CI → Run workflow**.
+
+Weekly CI (`.github/workflows/upstream-xschem-check.yml`) fails when `upstream/master` moves past the SHA recorded in `UPSTREAM_XSCHEM`. After syncing `xschem-src/`, update that file to the new tip.
 
 ## License
 

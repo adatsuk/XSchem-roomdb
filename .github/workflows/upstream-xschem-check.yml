@@ -1,0 +1,32 @@
+name: Upstream Xschem check
+
+# Weekly ping: fail if StefanSchippers/xschem master moved past the last synced tip.
+on:
+  schedule:
+    # Mondays 06:30 UTC (after Qucs-S check)
+    - cron: "30 6 * * 1"
+  workflow_dispatch:
+  push:
+    paths:
+      - "UPSTREAM_XSCHEM"
+      - "scripts/check_upstream_xschem.sh"
+      - ".github/workflows/upstream-xschem-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Synced tip vs upstream/master
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout XSchem-roomdb
+        uses: actions/checkout@v4
+
+      - name: Compare to upstream master
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sed -i 's/\r$//' scripts/check_upstream_xschem.sh
+          bash scripts/check_upstream_xschem.sh
