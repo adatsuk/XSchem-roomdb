@@ -106,7 +106,31 @@ DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 export LD_LIBRARY_PATH="$DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export XSCHEM_ROOT="$DIR"
 export XSCHEM_RC="$DIR/xschemrc"
-exec "$DIR/bin/xschem" --rcfile "$XSCHEM_RC" "$@"
+
+# Door / CLI pass the view path as argv. Native xschem cannot load Cap'n Proto
+# *.schematic.room / *.symbol.room — room.tcl opens those via XSCHEM_OPEN_ROOM
+# (same contract as integrations/open-xschem-wsl.sh). Do not forward .room as a
+# schematic filename or the canvas stays empty.
+xschem_args=()
+for arg in "$@"; do
+  case "$(basename -- "$arg")" in
+    *.schematic.room|*.symbol.room|*.schematic.core|*.symbol.core)
+      if [[ -z "${XSCHEM_OPEN_ROOM:-}" ]]; then
+        export XSCHEM_OPEN_ROOM="$arg"
+      fi
+      ;;
+    *.sch|*.sym)
+      if [[ -z "${XSCHEM_OPEN_FILE:-}" ]]; then
+        export XSCHEM_OPEN_FILE="$arg"
+      fi
+      ;;
+    *)
+      xschem_args+=("$arg")
+      ;;
+  esac
+done
+
+exec "$DIR/bin/xschem" --rcfile "$XSCHEM_RC" "${xschem_args[@]}"
 EOF
 chmod +x "$DIST/xschem-run.sh"
 
