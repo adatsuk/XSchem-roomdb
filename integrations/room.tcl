@@ -2184,29 +2184,41 @@ proc room_refresh_pathlist {} {
     return
   }
   set cache [room_primitive_cache_dir]
-  if {$cache eq "" || ![file isdirectory $cache]} {
-    return
-  }
-  if {[lsearch -exact $pathlist $cache] < 0} {
-    lappend pathlist $cache
-  }
-  # Always expose tier dirs so analogLib/foo.sym and commonLib/bar.sym resolve
-  # from the seeded primitive_cache even before ROOM materialization.
-  foreach tier {analogLib commonLib devices} {
-    set sub [file join $cache $tier]
-    if {[file isdirectory $sub] && [lsearch -exact $pathlist $sub] < 0} {
-      lappend pathlist $sub
+  if {$cache ne "" && [file isdirectory $cache]} {
+    if {[lsearch -exact $pathlist $cache] < 0} {
+      lappend pathlist $cache
     }
-  }
-  if {[info exists ::env(LIBMAN_TECH_LIBRARY)] && $::env(LIBMAN_TECH_LIBRARY) ne ""} {
-    foreach tlib [split $::env(LIBMAN_TECH_LIBRARY) ";"] {
-      set tlib [string trim $tlib]
-      if {$tlib eq ""} {
-        continue
-      }
-      set sub [file join $cache $tlib]
+    # Always expose tier dirs so analogLib/foo.sym and commonLib/bar.sym resolve
+    # from the seeded primitive_cache even before ROOM materialization.
+    foreach tier {analogLib commonLib devices} {
+      set sub [file join $cache $tier]
       if {[file isdirectory $sub] && [lsearch -exact $pathlist $sub] < 0} {
         lappend pathlist $sub
+      }
+    }
+    if {[info exists ::env(LIBMAN_TECH_LIBRARY)] && $::env(LIBMAN_TECH_LIBRARY) ne ""} {
+      foreach tlib [split $::env(LIBMAN_TECH_LIBRARY) ";"] {
+        set tlib [string trim $tlib]
+        if {$tlib eq ""} {
+          continue
+        }
+        set sub [file join $cache $tlib]
+        if {[file isdirectory $sub] && [lsearch -exact $pathlist $sub] < 0} {
+          lappend pathlist $sub
+        }
+      }
+    }
+  }
+  # IHP PDK devices: bare sg13_*.sym and prefixed sg13g2_pr/*.sym both resolve.
+  if {[info exists ::env(PDK_ROOT)] && $::env(PDK_ROOT) ne ""} {
+    set pdk ihp-sg13g2
+    if {[info exists ::env(PDK)] && $::env(PDK) ne ""} {
+      set pdk $::env(PDK)
+    }
+    set pdk_xschem [file join $::env(PDK_ROOT) $pdk libs.tech xschem]
+    foreach d [list $pdk_xschem [file join $pdk_xschem sg13g2_pr]] {
+      if {[file isdirectory $d] && [lsearch -exact $pathlist $d] < 0} {
+        lappend pathlist $d
       }
     }
   }

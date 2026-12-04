@@ -59,6 +59,13 @@ if {[info exists ::env(PDK_ROOT)] && $::env(PDK_ROOT) ne ""} {
   # Parent of sg13g2_pr so references like sg13g2_pr/sg13_lv_nmos.sym resolve.
   if {[file isdirectory $pdk_xschem]} {
     append XSCHEM_LIBRARY_PATH :$pdk_xschem
+    # Also bare C {sg13_hv_pmos.sym} (older ROOM/Qucs exports) — device lib itself.
+    foreach pr {sg13g2_pr} {
+      set sub [file join $pdk_xschem $pr]
+      if {[file isdirectory $sub]} {
+        append XSCHEM_LIBRARY_PATH :$sub
+      }
+    }
   }
 }
 
