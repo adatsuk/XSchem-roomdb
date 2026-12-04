@@ -402,12 +402,12 @@ proc room_load_room_data {data roompath cell} {
   # xschem load_data parses flags only *before* the data blob; anything after
   # is ignored. Wrong order used to drop -nosymbols/-schname → multi-minute
   # symbol resolution on WSL (abs_sym_path over /mnt/c).
+  # Always -nosymbols: without it, missing IProbe.sym / code_shown.sym etc.
+  # stall load_data on WSL/9p (black canvas). Primitives attach via
+  # room_schedule_primitive_reload after READY.
   # -nodraw: WSLg sometimes reports a bogus 131072x1 screen; drawing before we
   # force geometry in READY idle can stall for tens of seconds.
-  set load_args [list -schname $logical -nofullzoom -nodraw]
-  if {[llength [room_primitive_lib_paths]] > 0} {
-    lappend load_args -nosymbols
-  }
+  set load_args [list -schname $logical -nofullzoom -nodraw -nosymbols]
   lappend load_args $data
   if {[catch {eval xschem load_data $load_args} err]} {
     error $err
@@ -415,7 +415,10 @@ proc room_load_room_data {data roompath cell} {
   set schname [xschem get schname]
   if {[string match *untitled* $schname]} {
     room_write_sch_data $logical $data
-    xschem load $logical
+    if {[catch {xschem load -nosymbols -nofullzoom $logical} err]} {
+      room_log_launch "untitled fallback load -nosymbols failed ($err); plain load"
+      xschem load $logical
+    }
     set schname [xschem get schname]
   } else {
     # Keep payload .sch in sync without tripping disk-mtime Alert (sch_mtime_sync).
@@ -1587,6 +1590,8 @@ proc room_add_menu {} {
 # View → Zoom Full (menu "Zoom Full" / key F).
 proc room_view_all {} {
   catch {xschem zoom_full}
+  # load_data used -nodraw; without an explicit redraw WSLg can stay black.
+  catch {xschem redraw}
 }
 
 proc room_ensure_window_geometry {} {
