@@ -490,11 +490,11 @@ def case_review_crossing_label_order(doc):
 
 
 def case_review_label_on_crossing(doc):
-    # A label placed on a crossing names both wires in Xschem: ROOM keeps two nets that both carry
-    # the label's name (accepted), the label's term on one of them.
+    # A label placed on a crossing names both wires in Xschem: ROOM stores one net X with both wires
+    # and the label's term, as Xschem joins nets by name.
     doc.save('xschem instance lab_pin.sym 0 -30 0 0 {name=l1 sig_type=std_logic lab=X}')
     x = [points for name, points in doc.nets() if name == 'X']
-    require(len(x) == 2 and sum((0, -30) in points for points in x) == 1, f'label on a crossing: {doc.nets()}')
+    require(x == [{(-100, -30), (100, -30), (0, -130), (0, 70), (0, -30)}], f'label on a crossing: {doc.nets()}')
 
 
 def case_review_foreign_under_wire_end(doc):
@@ -586,9 +586,11 @@ def case_label_on_wired_pin(doc):
 
 
 def case_several_pins(doc):
+    # The new point joins the existing GND net: Xschem joins nets by name.
     doc.save(R9_GND + 'xschem instance res.sym 600 60 0 0 {name=R10 value=1k}')
-    gnd = [points for name, points in doc.nets() if (600, 30) in points]
-    require(len(gnd) == 1 and doc.nets().count(('GND', {(600, 30)})) == 1, f'nets: {doc.nets()}')
+    nets = doc.nets()
+    at = [name for name, points in nets if (600, 30) in points]
+    require(at == ['GND'] and [name for name, _ in nets].count('GND') == 1, f'nets: {nets}')
 
 
 def case_labels_short_on_pin(doc):
