@@ -20,18 +20,23 @@ v {xschem version=3.4.8RC file_version=1.2
 * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
 }
 G {}
-K {type=vsource format="@name template="name=V1 value=3 savecurrent=false" spectre_format="@name spectre_device_model="model}
+K {type=vsource
+format="@name @pinlist @value@savecurrent"
+template="name=V1 value=3 savecurrent=false"
+spectre_format="@name ( @pinlist ) vsource @value"
+spectre_device_model="model vsource vsource"}
 V {}
 S {}
+F {}
 E {}
-L 4 0 -30 0 30 {}
 L 4 2.5 -22.5 7.5 -22.5 {}
-A 4 0 0 15 270 360 {}
 L 4 5 -25 5 -20 {}
+L 4 -0 -30 -0 30 {}
+B 5 -2.5 -32.5 2.5 -27.5 {name=p dir=inout}
+B 5 -2.5 27.5 2.5 32.5 {name=m dir=inout}
+A 4 0 0 15 270 360 {}
 T {@name} 20 -18.75 0 0 0.2 0.2 {}
 T {@value} 20 6.25 0 0 0.2 0.2 {}
-T {@#0:net_name} 10 -28.75 0 0 0.15 0.15 {}
-T {@#1:net_name} 10 20 0 0 0.15 0.15 {}
-T {@spice_get_current} 20 -6.25 0 0 0.2 0.2 {}
-B 5 -2.5 27.5 2.5 32.5 {name=m dir=inout}
-B 5 -2.5 -32.5 2.5 -27.5 {name=p dir=inout}
+T {@#0:net_name} 10 -28.75 0 0 0.15 0.15 {layer=15 hide=instance}
+T {@#1:net_name} 10 20 0 0 0.15 0.15 {layer=15 hide=instance}
+T {@spice_get_current} 20 -6.25 0 0 0.2 0.2 {layer=17}

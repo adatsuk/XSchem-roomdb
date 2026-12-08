@@ -936,7 +936,15 @@ proc room_ensure_netlist {d {sch ""} {batch_err_var ""}} {
     room_log_launch "sim: in-process netlist [expr {[clock milliseconds]-$t1}]ms -> $nf"
   }
   if {$nf eq "" || ![file exists $nf] || ![room_netlist_looks_valid $nf]} {
-    if {$sch ne "" && [file exists $sch]} {
+    # LibMan WSL: after a failed hierarchical descend, batch xschem -n has been
+    # SIGSEGV'ing the GUI parent. Prefer the in-process netlist + clear error.
+    set allow_batch 1
+    if {[info exists ::env(XSCHEM_NETLIST_DIR)] && $::env(XSCHEM_NETLIST_DIR) ne "" \
+        && $nf ne "" && [file exists $nf]} {
+      set allow_batch 0
+      room_log_launch "sim: skip batch fallback (LibMan; keep in-process netlist)"
+    }
+    if {$allow_batch && $sch ne "" && [file exists $sch]} {
       room_log_launch "sim: falling back to batch xschem -n"
       set t2 [clock milliseconds]
       if {[catch {set nf [room_batch_netlist $d $sch]} err]} {
@@ -1904,6 +1912,98 @@ proc room_build_symbol_index {{force 0}} {
   room_log_launch "symbol index: [llength $cores] cores, [array size ::room_symbol_index] keys, ${dt}ms"
 }
 
+# Resolve dirs that may hold cell.sch / cell.schematic.room next to a symbol ROOM.
+# room_sources/c/Users/... mirrors /mnt/c/Users/... for fast Cap'n Proto reads.
+proc room_dirs_for_symbol_room {roompath} {
+  set dirs {}
+  set dir [file dirname [file normalize $roompath]]
+  if {$dir ne ""} {
+    lappend dirs $dir
+  }
+  set norm [file normalize $roompath]
+  if {[regexp {/room_sources/([A-Za-z])/(.*)$} $norm -> drive rest]} {
+    set orig [file dirname "/mnt/[string tolower $drive]/$rest"]
+    if {$orig ne "" && [lsearch -exact $dirs $orig] < 0} {
+      lappend dirs $orig
+    }
+  }
+  return $dirs
+}
+
+# Hierarchical type=subcircuit symbols need a sibling .sch for xschem descend/netlist.
+# Without it: Alert "Unable to open file: …/cell.sch" then empty .subckt and often SIG11
+# on the batch-netlist fallback.
+proc room_materialize_hierarchy_sch {roompath cell outdir} {
+  if {$cell eq "" || $outdir eq ""} {
+    return ""
+  }
+  set dest [file join $outdir "$cell.sch"]
+  if {[file exists $dest] && [file size $dest] > 80} {
+    if {![catch {set fh [open $dest r]}]} {
+      set head [read $fh 256]
+      close $fh
+      if {![string match "*em.lookalike_stub=1*" $head]} {
+        return $dest
+      }
+    }
+  }
+  catch {file mkdir $outdir}
+  foreach dir [room_dirs_for_symbol_room $roompath] {
+    set schfile [file join $dir "$cell.sch"]
+    if {[file exists $schfile] && [file size $schfile] > 0} {
+      if {[catch {file copy -force $schfile $dest} err]} {
+        room_log_launch "hierarchy sch copy failed: $err"
+      } elseif {[file exists $dest]} {
+        room_log_launch "hierarchy sch copied: $schfile -> $dest"
+        return $dest
+      }
+    }
+    set schroom [file join $dir "$cell.schematic.room"]
+    if {[file exists $schroom]} {
+      if {[catch {coreapi_export_cell $schroom $cell $dest} err]} {
+        room_log_launch "hierarchy sch export failed ($schroom): $err"
+      } elseif {[file exists $dest] && [file size $dest] > 0} {
+        room_log_launch "hierarchy sch exported: $schroom -> $dest"
+        return $dest
+      }
+    }
+  }
+  room_log_launch "hierarchy sch MISSING for $cell (outdir=$outdir room=$roompath)"
+  return ""
+}
+
+# ROOM/Qucs exports sometimes mash format= and template= onto one K-line; xschem then
+# netlists "Vin template=name=V1". Prefer stock devices/*.sym when the export is broken.
+proc room_repair_broken_materialized_sym {sym cell symref} {
+  if {$sym eq "" || ![file exists $sym]} {
+    return 0
+  }
+  if {[room_sym_file_looks_valid $sym]} {
+    return 0
+  }
+  set stock ""
+  foreach key [list "$cell.sym" $symref [file tail $symref] "devices/$cell.sym"] {
+    if {$key eq ""} {
+      continue
+    }
+    set stock [room_resolve_system_device $key]
+    if {$stock ne "" && [file exists $stock] && [room_sym_file_looks_valid $stock]} {
+      break
+    }
+    set stock ""
+  }
+  if {$stock eq ""} {
+    room_log_launch "materialize broken sym left in place (no stock): $sym"
+    return 0
+  }
+  if {[catch {file copy -force $stock $sym} err]} {
+    room_log_launch "materialize stock replace failed: $err"
+    return 0
+  }
+  room_log_launch "materialize replaced broken $sym with stock $stock"
+  return 1
+}
+
 proc room_materialize_symbol {symref} {
   if {![info exists ::room_symbol_index($symref)]} {
     return ""
@@ -1954,6 +2054,7 @@ proc room_materialize_symbol {symref} {
   } else {
     room_log_timing "materialize after export $symref"
   }
+  catch {room_repair_broken_materialized_sym $sym $cell $symref}
   # Lookalike symbols: coreapi_export_cell also writes sibling cell.spice (S2Spice from emmodel).
   set spice [file rootname $sym].spice
   if {[file exists $spice]} {
@@ -1961,6 +2062,7 @@ proc room_materialize_symbol {symref} {
   }
   # type=subcircuit still makes xschem probe for sibling .sch (descend / hierarchy).
   # spice_stop lookalikes have no schematic — write a stub so the Alert goes away.
+  # Real hierarchy cells: copy/export cell.sch next to the .sym (Academy / room_sources).
   # Also patch sym: default_schematic=ignore (skip empty .subckt) and drop lab= on pins
   # (lab= on B-rects isolates Pac/DUT nets from wires in xschem touch()).
   set looks 0
@@ -1971,6 +2073,9 @@ proc room_materialize_symbol {symref} {
     if {[string match "*spice_stop=true*" $sbody] || [string match "*em.lookalike=1*" $sbody]} {
       set looks 1
     }
+  }
+  if {!$looks && ![file exists $spice] && [string match "*type=subcircuit*" $sbody]} {
+    room_materialize_hierarchy_sch $roompath $cell $outdir
   }
   if {($looks || [file exists $spice]) && $sbody ne ""} {
     set patched $sbody

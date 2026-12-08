@@ -1911,7 +1911,13 @@ int xschem(ClientData clientdata, Tcl_Interp *interp, int argc, const char * arg
           }
           else
           #endif
-          if(!strcmp(argv[2], "text_svg")) { /* return 1 if using <text> elements in svg export */
+          if(!strcmp(argv[2], "time_last_modify")) { /* disk mtime baseline for EnterNotify alert */
+            char tbuf[64];
+            if(!xctx) {Tcl_SetResult(interp, not_avail, TCL_STATIC); return TCL_ERROR;}
+            my_snprintf(tbuf, S(tbuf), "%ld", (long)xctx->time_last_modify);
+            Tcl_SetResult(interp, tbuf, TCL_VOLATILE);
+          }
+          else if(!strcmp(argv[2], "text_svg")) { /* return 1 if using <text> elements in svg export */
             if(text_svg != 0 )
               Tcl_SetResult(interp, "1",TCL_STATIC);
             else
@@ -5900,15 +5906,6 @@ int xschem(ClientData clientdata, Tcl_Interp *interp, int argc, const char * arg
             if(!xctx) {Tcl_SetResult(interp, not_avail, TCL_STATIC); return TCL_ERROR;}
             my_strncpy(xctx->current_name, argv[3], S(xctx->current_name));
           }
-          else if(!strcmp(argv[2], "sch_mtime_sync")) {
-            /* ROOM/LibMan may rewrite /tmp/*.sch on purpose; resync EnterNotify baseline. */
-            struct stat buf;
-            if(!xctx) {Tcl_SetResult(interp, not_avail, TCL_STATIC); return TCL_ERROR;}
-            if(!stat(xctx->sch[xctx->currsch], &buf)) {
-              xctx->time_last_modify = buf.st_mtime;
-              xctx->warn_disk_file_modified = 1;
-            }
-          }
           else if(!strcmp(argv[2], "cursor1_x")) { /* set graph cursor1 position */
             xctx->graph_cursor1_x = atof_spice(argv[3]);
 
@@ -6046,6 +6043,16 @@ int xschem(ClientData clientdata, Tcl_Interp *interp, int argc, const char * arg
             rebuild_selected_array();
             if(xctx->lastsel) {
               change_layer();
+            }
+          }
+          else if(!strcmp(argv[2], "sch_mtime_sync")) {
+            /* ROOM/LibMan may rewrite /tmp/*.sch on purpose; resync EnterNotify baseline.
+             * Must live in argv[2][0] >= 'n' (letter 's'); the < 'n' branch never reached it. */
+            struct stat buf;
+            if(!xctx) {Tcl_SetResult(interp, not_avail, TCL_STATIC); return TCL_ERROR;}
+            if(xctx->sch[xctx->currsch] && !stat(xctx->sch[xctx->currsch], &buf)) {
+              xctx->time_last_modify = buf.st_mtime;
+              xctx->warn_disk_file_modified = 1;
             }
           }
           else if(!strcmp(argv[2], "sch_to_compare")) { /* set name of schematic to compare current window with */
