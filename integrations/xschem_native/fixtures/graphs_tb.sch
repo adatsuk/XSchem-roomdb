@@ -5,6 +5,7 @@ K {}
 V {}
 S {}
 E {}
+B 2 -300 -400 -200 -300 {}
 B 2 300 -400 700 -200 {flags=graph
 y1=0
 y2=2
@@ -14,7 +15,8 @@ node="out
 in"
 color="4 5"
 dataset=-1}
-B 2 300 -100 700 100 {flags=graph y1=-1 y2=1 node=VDD color=4}
+B 2 300 -100 600 200 {flags=graph y1=-1 y2=1 node=VDD color=4}
+B 2 800 -400 1200 -200 {flags=graph y1=0 y2=1 node=x color=5}
 T {Ctrl-Click to execute launcher} 200 -60 0 0 0.3 0.3 {layer=11}
 T {Big title} 0 -300 0 0 1.5 1.5 {}
 C {res.sym} 0 0 0 0 {name=R1 value=1k}
