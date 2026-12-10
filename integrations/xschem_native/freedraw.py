@@ -658,15 +658,23 @@ def case_other_tool_name_on_wire(doc):
 
 
 def case_graphs_text_vhdl(doc):
-    # A converted testbench keeps every graph, its text sizes and attributes and its G section;
-    # a graph changed as a zoom does, a moved graph and a device edit save together.
-    doc.save('xschem setprop rect 2 0 y2 3\nxschem select rect 2 1\nxschem move_objects 0 50\n'
+    # A converted testbench keeps every box in its source order (scripts address graphs by position,
+    # `getprop rect 2 N`), every graph, its text sizes and attributes and its G section; a graph
+    # changed as a zoom does, a moved graph and a device edit save together and keep their positions.
+    order = ('if {[xschem getprop rect 2 0 flags] ne "" || ![string match "out*" [xschem getprop rect 2 1 node]] || '
+             '[xschem getprop rect 2 2 node] ne "VDD" || [xschem getprop rect 2 3 node] ne "x"} {error "box order changed"}\n')
+    doc.xschem(order)
+    doc.save('xschem setprop rect 2 1 y2 3\nxschem select rect 2 2\nxschem move_objects 0 50\n'
              'xschem setprop instance R1 value 2k')
+    doc.xschem(order + 'if {[xschem getprop rect 2 1 y2] ne "3"} {error "zoomed graph is no longer rect 2 1"}')
     exported = doc.dir / 'graphs-export.sch'
     run([doc.ctx.room / 'bin/room_to_xschem', doc.path, doc.cell, exported], doc.env, doc.dir)
     text = exported.read_text()
-    require(text.count('flags=graph') == 2, f'graph count changed:\n{text}')
-    require('B 2 300 -50 700 150 {flags=graph y1=-1 y2=1 node=VDD color=4}' in text, f'moved graph lost:\n{text}')
+    require(text.count('flags=graph') == 3, f'graph count changed:\n{text}')
+    boxes = [text.find(s) for s in ('B 2 -300 -400 -200 -300 {}', 'B 2 300 -400 700 -200 {flags=graph',
+                                    'B 2 300 -50 600 250 {flags=graph y1=-1 y2=1 node=VDD color=4}',
+                                    'B 2 800 -400 1200 -200 {flags=graph y1=0 y2=1 node=x color=5}')]
+    require(-1 not in boxes and boxes == sorted(boxes), f'box lost, moved wrongly or reordered:\n{text}')
     require(re.search(r'B 2 300 -400 700 -200 \{flags=graph[^}]*y2=3', text), f'graph attribute edit lost:\n{text}')
     require('T {Ctrl-Click to execute launcher} 200 -60 0 0 0.3 0.3 {layer=11}' in text, f'text changed:\n{text}')
     require('T {Big title} 0 -300 0 0 1.5 1.5 {}' in text, f'large text changed:\n{text}')
@@ -714,7 +722,7 @@ CASES = [
     ('a label deleted from touching pins takes its name away', 'supplies', case_label_removed_from_pins),
     ("review G1: another tool's name on pins touching without a wire survives saves", 'pin_on_pin', case_other_tool_name_made_up),
     ("review G1: another tool's name on an unlabelled wire net survives a plain save", 'star', case_other_tool_name_on_wire),
-    ('a converted testbench keeps graphs, text and its G section through edits and saves', 'graphs', case_graphs_text_vhdl),
+    ('a converted testbench keeps graphs in order, text and its G section through edits and saves', 'graphs', case_graphs_text_vhdl),
 ]
 
 
