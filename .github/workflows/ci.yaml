@@ -29,6 +29,11 @@ jobs:
           path: CommonDB
           token: ${{ secrets.GH_PAT }}
 
+      - name: Check user xschemrc sourcing (Door#12)
+        run: |
+          sed -i 's/\r$//' XSchem-roomdb/scripts/test_user_xschemrc_source.sh
+          bash XSchem-roomdb/scripts/test_user_xschemrc_source.sh
+
       - name: Install dependencies
         run: bash XSchem-roomdb/scripts/ci-rocky8-deps.sh
 
@@ -108,6 +113,11 @@ jobs:
 
       - name: Verify CommonDB checkout
         run: test -f CommonDB/src/room_paths.h
+
+      - name: Check user xschemrc sourcing (Door#12)
+        run: |
+          sed -i 's/\r$//' XSchem-roomdb/scripts/test_user_xschemrc_source.sh
+          bash XSchem-roomdb/scripts/test_user_xschemrc_source.sh
 
       - name: Install dependencies
         run: bash XSchem-roomdb/scripts/ci-ubuntu24-deps.sh

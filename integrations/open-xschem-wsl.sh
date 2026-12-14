@@ -171,7 +171,7 @@ sync_xschem_native_tree() {
         case "$(basename "$dst")" in
           xschemrc)
             # Bump when LibMan-critical xschemrc settings change (colors, geometry, …).
-            grep -q 'set dark_colorscheme 0' "$dst" 2>/dev/null && return 0
+            grep -q 'room_sourced_user_xschemrc' "$dst" 2>/dev/null && return 0
             ;;
           room.tcl)
             # Bump this token when LibMan-critical room.tcl behavior changes so the
