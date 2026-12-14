@@ -29,13 +29,14 @@ jobs:
           path: CommonDB
           token: ${{ secrets.GH_PAT }}
 
+      - name: Install dependencies
+        run: bash XSchem-roomdb/scripts/ci-rocky8-deps.sh
+
+      # After deps: tclsh is required for the Door#12 source probe.
       - name: Check user xschemrc sourcing (Door#12)
         run: |
           sed -i 's/\r$//' XSchem-roomdb/scripts/test_user_xschemrc_source.sh
           bash XSchem-roomdb/scripts/test_user_xschemrc_source.sh
-
-      - name: Install dependencies
-        run: bash XSchem-roomdb/scripts/ci-rocky8-deps.sh
 
       - name: Cache Cap'n Proto (Linux)
         uses: actions/cache@v4
@@ -114,13 +115,14 @@ jobs:
       - name: Verify CommonDB checkout
         run: test -f CommonDB/src/room_paths.h
 
+      - name: Install dependencies
+        run: bash XSchem-roomdb/scripts/ci-ubuntu24-deps.sh
+
+      # After deps: tclsh is required for the Door#12 source probe.
       - name: Check user xschemrc sourcing (Door#12)
         run: |
           sed -i 's/\r$//' XSchem-roomdb/scripts/test_user_xschemrc_source.sh
           bash XSchem-roomdb/scripts/test_user_xschemrc_source.sh
-
-      - name: Install dependencies
-        run: bash XSchem-roomdb/scripts/ci-ubuntu24-deps.sh
 
       - name: Cache Cap'n Proto (Linux)
         uses: actions/cache@v4
