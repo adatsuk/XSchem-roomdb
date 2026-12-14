@@ -96,12 +96,12 @@ if {[info exists ::env(COMMONDB_ROOT)] && $::env(COMMONDB_ROOT) ne ""} {
 set ::room_payload_dir [file join $::ROOM_ROOT designs xschem payload]
 
 set XSCHEM_LIBRARY_PATH {}
-append XSCHEM_LIBRARY_PATH :$::room_payload_di
+append XSCHEM_LIBRARY_PATH :$::room_payload_dir
 append XSCHEM_LIBRARY_PATH :[file join $::XSCHEM_ROOT integrations qucs_symbols]
 append XSCHEM_LIBRARY_PATH :[file join $::XSCHEM_ROOT share xschem xschem_library devices]
 append XSCHEM_LIBRARY_PATH :[file join $::XSCHEM_ROOT share doc xschem examples]
 
-set netlist_dir $::room_payload_di
+set netlist_dir $::room_payload_dir
 
 source [file join $::XSCHEM_ROOT integrations room.tcl]
 EOF

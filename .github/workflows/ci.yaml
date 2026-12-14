@@ -38,6 +38,11 @@ jobs:
           sed -i 's/\r$//' XSchem-roomdb/scripts/test_user_xschemrc_source.sh
           bash XSchem-roomdb/scripts/test_user_xschemrc_source.sh
 
+      - name: Check xschemrc room_payload_dir (no truncated var)
+        run: |
+          sed -i 's/\r$//' XSchem-roomdb/scripts/test_xschemrc_payload_var.sh
+          bash XSchem-roomdb/scripts/test_xschemrc_payload_var.sh
+
       - name: Cache Cap'n Proto (Linux)
         uses: actions/cache@v4
         with:
@@ -88,6 +93,14 @@ jobs:
             "$XSCHEM_ROOT/xschem-rocky8-bundle.tar.gz" \
             "Rocky Linux 8"
 
+      - name: Smoke-test bundled xschemrc / launch
+        run: |
+          set -euxo pipefail
+          tar -xzf XSchem-roomdb/xschem-rocky8-bundle.tar.gz -C XSchem-roomdb
+          sed -i 's/\r$//' XSchem-roomdb/scripts/test_xschemrc_payload_var.sh
+          BUNDLE="$GITHUB_WORKSPACE/XSchem-roomdb/dist-bundle" \
+            bash XSchem-roomdb/scripts/test_xschemrc_payload_var.sh
+
       - name: Upload xschem bundle
         uses: actions/upload-artifact@v4
         with:
@@ -123,6 +136,11 @@ jobs:
         run: |
           sed -i 's/\r$//' XSchem-roomdb/scripts/test_user_xschemrc_source.sh
           bash XSchem-roomdb/scripts/test_user_xschemrc_source.sh
+
+      - name: Check xschemrc room_payload_dir (no truncated var)
+        run: |
+          sed -i 's/\r$//' XSchem-roomdb/scripts/test_xschemrc_payload_var.sh
+          bash XSchem-roomdb/scripts/test_xschemrc_payload_var.sh
 
       - name: Cache Cap'n Proto (Linux)
         uses: actions/cache@v4
@@ -179,13 +197,25 @@ jobs:
           set -euxo pipefail
           tar -xzf XSchem-roomdb/xschem-ubuntu24-bundle.tar.gz -C XSchem-roomdb
           test -x XSchem-roomdb/dist-bundle/xschem-run.sh
-          if ! timeout 8s xvfb-run -a XSchem-roomdb/dist-bundle/xschem-run.sh; then
-            status=$?
-            if [[ "${status}" -ne 124 ]]; then
-              echo "Smoke test failed with exit ${status}" >&2
-              exit "${status}"
-            fi
+          sed -i 's/\r$//' XSchem-roomdb/scripts/test_xschemrc_payload_var.sh
+          BUNDLE="$GITHUB_WORKSPACE/XSchem-roomdb/dist-bundle" \
+            bash XSchem-roomdb/scripts/test_xschemrc_payload_var.sh
+          out="$(mktemp)"
+          set +e
+          timeout 8s xvfb-run -a XSchem-roomdb/dist-bundle/xschem-run.sh >"$out" 2>&1
+          status=$?
+          set -e
+          if grep -Eiq 'can.t read|room_payload_di|Tcl_AppInit\(\) err' "$out"; then
+            echo "Smoke test caught Tcl/rc error:" >&2
+            cat "$out" >&2
+            exit 1
           fi
+          if [[ "${status}" -ne 0 && "${status}" -ne 124 ]]; then
+            echo "Smoke test failed with exit ${status}" >&2
+            cat "$out" >&2
+            exit "${status}"
+          fi
+          rm -f "$out"
 
       - name: Upload xschem bundle
         uses: actions/upload-artifact@v4
