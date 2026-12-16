@@ -14,7 +14,9 @@ fi
 find "$SRC" -type f \( -name '*.sh' -o -name 'configure' -o -name 'Makefile' -o -name 'Makefile.in' -o -name '*.awk' \) \
   -exec sed -i 's/\r$//' {} +
 
-(cd "$SRC" && chmod +x configure && ./configure --prefix="$PREFIX")
+# A call without a prototype truncates returned pointers to int; fail the build instead.
+(cd "$SRC" && chmod +x configure \
+  && ./configure --prefix="$PREFIX" --CFLAGS="-pipe -O2 -Werror=implicit-function-declaration")
 make -C "$SRC" -j"$(nproc)"
 make -C "$SRC" install
 
