@@ -1262,10 +1262,12 @@ proc room_open {roompath {cell ""}} {
     # Do not auto-netlist on open — blocks the UI for seconds/minutes on WSL.
     room_log_timing "room_open before lock"
     room_lock_on_open $roompath
+    room_clear_open_modify
     room_log_timing "room_open done (native); schedule READY"
     after idle {
       room_ensure_window_geometry
       room_view_all
+      room_clear_open_modify
       room_log_timing "READY_FOR_WORK idle"
       room_log_launch "READY_FOR_WORK (native bridge) sch=[xschem get schname]"
     }
@@ -1297,10 +1299,12 @@ proc room_open {roompath {cell ""}} {
   room_schedule_primitive_reload
   # Do not auto-netlist on open — blocks the UI for seconds/minutes on WSL.
   room_lock_on_open $roompath
+  room_clear_open_modify
   room_log_timing "room_open done (file); schedule READY"
   after idle {
     room_ensure_window_geometry
     room_view_all
+    room_clear_open_modify
     room_log_timing "READY_FOR_WORK idle"
     room_log_launch "READY_FOR_WORK (file bridge) sch=[xschem get schname]"
   }
@@ -2289,6 +2293,13 @@ proc room_materialize_symbol {symref} {
   return $sym
 }
 
+# ROOM open writes a temp .sch / runs load_data which marks the schematic dirty
+# even when the user has not edited anything (Door issue #15). Clear after the
+# open sequence and again after deferred symbol reload / READY idle.
+proc room_clear_open_modify {} {
+  catch {xschem set_modify 0}
+}
+
 proc room_schedule_primitive_reload {} {
   # Do not rebuild the full index repeatedly (was 3x file-exists walks on /mnt/c).
   foreach delay {200 900} {
@@ -2298,6 +2309,7 @@ proc room_schedule_primitive_reload {} {
       catch {xschem redraw}
       # Re-fit after symbols appear (open used -nofullzoom for speed).
       room_view_all
+      room_clear_open_modify
     }
   }
 }
