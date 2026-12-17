@@ -1634,6 +1634,100 @@ proc room_primitive_cache_dir {} {
   return [file join $::ROOM_SCRIPT_DIR primitive_cache]
 }
 
+# Stable short tag for a filesystem path (FNV-1a 32-bit). Used so two projects
+# with the same library/cell name do not share lookalike .sym/.spice caches
+# (Door issue #14).
+proc room_path_cache_tag {path} {
+  set path [file normalize $path]
+  set h 2166136261
+  foreach c [split $path {}] {
+    if {[scan $c %c code] != 1} {
+      continue
+    }
+    set h [expr {(($h ^ $code) * 16777619) & 0xffffffff}]
+  }
+  return [format %08x $h]
+}
+
+proc room_file_mtime {path} {
+  if {$path eq "" || ![file exists $path]} {
+    return 0
+  }
+  if {[catch {file mtime $path} mt]} {
+    return 0
+  }
+  return $mt
+}
+
+# Sources that feed lookalike materialize / S2Spice (Door issue #14).
+# Returns paths that exist: symbol.room, sibling emmodel.room, Touchstone in the
+# same directory (*.sNp) and basename matches when possible.
+proc room_lookalike_cache_sources {roompath cell} {
+  set sources {}
+  set roompath [file normalize $roompath]
+  if {[file exists $roompath]} {
+    lappend sources $roompath
+  }
+  set dir [file dirname $roompath]
+  set base [file rootname [file rootname [file tail $roompath]]]
+  # cmim.symbol.room → cmim ; also accept cell name from parse.
+  if {$base eq "" || $base eq [file tail $roompath]} {
+    set base $cell
+  }
+  foreach view {emmodel symbol layout} {
+    set sib [file join $dir "$base.$view.room"]
+    if {[file exists $sib] && [lsearch -exact $sources $sib] < 0} {
+      lappend sources $sib
+    }
+  }
+  if {$cell ne ""} {
+    set sib [file join $dir "$cell.emmodel.room"]
+    if {[file exists $sib] && [lsearch -exact $sources $sib] < 0} {
+      lappend sources $sib
+    }
+  }
+  foreach snp [glob -nocomplain -directory $dir *.s1p *.s2p *.s3p *.s4p *.S1P *.S2P] {
+    if {[lsearch -exact $sources $snp] < 0} {
+      lappend sources $snp
+    }
+  }
+  return $sources
+}
+
+# True when cached .sym/.spice can be reused. Stale if missing spice for a
+# lookalike cell, or any source file is newer than the cache artifacts.
+proc room_materialize_cache_fresh {roompath cell sym spice} {
+  if {$sym eq "" || ![file exists $sym] || [file size $sym] <= 0} {
+    return 0
+  }
+  set sources [room_lookalike_cache_sources $roompath $cell]
+  set has_em 0
+  foreach s $sources {
+    if {[string match *.emmodel.room $s] || [string match *.s?p $s] || [string match *.S?P $s]} {
+      set has_em 1
+      break
+    }
+  }
+  if {$has_em && ($spice eq "" || ![file exists $spice] || [file size $spice] <= 0)} {
+    return 0
+  }
+  set cache_mt [room_file_mtime $sym]
+  if {[file exists $spice]} {
+    set smt [room_file_mtime $spice]
+    if {$smt < $cache_mt} {
+      set cache_mt $smt
+    }
+  }
+  foreach s $sources {
+    set mt [room_file_mtime $s]
+    if {$mt > $cache_mt} {
+      room_log_launch "materialize cache stale: [file tail $s] newer than [file tail $sym]"
+      return 0
+    }
+  }
+  return 1
+}
+
 proc room_split_primitive_libs {raw} {
   set raw [string trim $raw]
   if {$raw eq ""} {
@@ -2023,35 +2117,44 @@ proc room_materialize_symbol {symref} {
 
   set cache [room_primitive_cache_dir]
   set outdir $cache
+  set srcdir [file normalize [file dirname $roompath]]
+  set srctag [room_path_cache_tag $srcdir]
   if {[string first "/" $symref] >= 0} {
-    set outdir [file join $cache [file dirname $symref]]
+    set outdir [file join $cache [file dirname $symref] $srctag]
   } else {
     set libpfx [room_lib_prefix_from_roompath $roompath]
     if {$libpfx ne ""} {
-      set outdir [file join $cache $libpfx]
+      set outdir [file join $cache $libpfx $srctag]
     } elseif {[info exists ::env(LIBMAN_TECH_LIBRARY)] && $::env(LIBMAN_TECH_LIBRARY) ne ""} {
       foreach tlib [split $::env(LIBMAN_TECH_LIBRARY) ";"] {
         set tlib [string trim $tlib]
         if {$tlib ne ""} {
-          set outdir [file join $cache $tlib]
+          set outdir [file join $cache $tlib $srctag]
           break
         }
       }
+    } else {
+      set outdir [file join $cache $srctag]
     }
   }
   file mkdir $outdir
   set sym [file join $outdir "$cell.sym"]
+  set spice [file rootname $sym].spice
   set cache_hit 0
-  # Reuse warm cache when present (lookalike export+S2Spice is multi-second).
+  # Reuse warm cache only when sources (.symbol/.emmodel/.sNp) are not newer
+  # (Door issue #14 — stale S-parameters after a new EM run).
   # Still run lookalike pin patches — stale cache often keeps lab= / fractional pins.
-  if {[file exists $sym] && [file size $sym] > 0} {
+  if {[room_materialize_cache_fresh $roompath $cell $sym $spice]} {
     set cache_hit 1
     room_log_timing "materialize cache-hit $symref"
-  } elseif {[catch {coreapi_export_cell $roompath $cell $sym} err]} {
-    puts stderr "Failed to materialize ROOM symbol $symref from $roompath: $err"
-    room_log_launch "materialize FAILED $symref: $err"
-    return ""
   } else {
+    catch {file delete -force $sym}
+    catch {file delete -force $spice}
+    if {[catch {coreapi_export_cell $roompath $cell $sym} err]} {
+      puts stderr "Failed to materialize ROOM symbol $symref from $roompath: $err"
+      room_log_launch "materialize FAILED $symref: $err"
+      return ""
+    }
     room_log_timing "materialize after export $symref"
   }
   catch {room_repair_broken_materialized_sym $sym $cell $symref}
@@ -2059,6 +2162,8 @@ proc room_materialize_symbol {symref} {
   set spice [file rootname $sym].spice
   if {[file exists $spice]} {
     set ::room_lookalike_spice($cell) $spice
+  } else {
+    catch {unset ::room_lookalike_spice($cell)}
   }
   # type=subcircuit still makes xschem probe for sibling .sch (descend / hierarchy).
   # spice_stop lookalikes have no schematic — write a stub so the Alert goes away.
