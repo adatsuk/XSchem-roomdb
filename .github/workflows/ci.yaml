@@ -97,6 +97,9 @@ jobs:
         run: |
           set -euxo pipefail
           tar -xzf XSchem-roomdb/xschem-rocky8-bundle.tar.gz -C XSchem-roomdb
+          test -f XSchem-roomdb/dist-bundle/share/tcltk/tcl8.6/init.tcl
+          test -f XSchem-roomdb/dist-bundle/share/tcltk/tk8.6/tk.tcl
+          grep -q TCL_LIBRARY XSchem-roomdb/dist-bundle/xschem-run.sh
           sed -i 's/\r$//' XSchem-roomdb/scripts/test_xschemrc_payload_var.sh
           BUNDLE="$GITHUB_WORKSPACE/XSchem-roomdb/dist-bundle" \
             bash XSchem-roomdb/scripts/test_xschemrc_payload_var.sh
@@ -197,6 +200,10 @@ jobs:
           set -euxo pipefail
           tar -xzf XSchem-roomdb/xschem-ubuntu24-bundle.tar.gz -C XSchem-roomdb
           test -x XSchem-roomdb/dist-bundle/xschem-run.sh
+          # Door #16: bundled Tcl/Tk scripts must match libtcl/libtk (not host tcltk).
+          test -f XSchem-roomdb/dist-bundle/share/tcltk/tcl8.6/init.tcl
+          test -f XSchem-roomdb/dist-bundle/share/tcltk/tk8.6/tk.tcl
+          grep -q TCL_LIBRARY XSchem-roomdb/dist-bundle/xschem-run.sh
           sed -i 's/\r$//' XSchem-roomdb/scripts/test_xschemrc_payload_var.sh
           BUNDLE="$GITHUB_WORKSPACE/XSchem-roomdb/dist-bundle" \
             bash XSchem-roomdb/scripts/test_xschemrc_payload_var.sh
