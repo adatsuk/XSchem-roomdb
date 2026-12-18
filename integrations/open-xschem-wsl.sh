@@ -176,7 +176,7 @@ sync_xschem_native_tree() {
           room.tcl)
             # Bump this token when LibMan-critical room.tcl behavior changes so the
             # warm cache picks up the Windows tree without FORCE_XSCHEM_TREE_SYNC.
-            grep -q 'Door #34: lookalike dir+stub' "$dst" 2>/dev/null && return 0
+            grep -q 'Door #44: EM lookalikes must go through materialize' "$dst" 2>/dev/null && return 0
             ;;
           *.sh|*.tcl|*.rc) return 0 ;;
         esac

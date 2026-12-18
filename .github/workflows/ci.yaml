@@ -43,6 +43,9 @@ jobs:
           sed -i 's/\r$//' XSchem-roomdb/scripts/test_xschemrc_payload_var.sh
           bash XSchem-roomdb/scripts/test_xschemrc_payload_var.sh
 
+      - name: Check EM netlist and sch_path reuse (Door #44)
+        run: tclsh XSchem-roomdb/integrations/test_room_issue44.tcl
+
       - name: Cache Cap'n Proto (Linux)
         uses: actions/cache@v4
         with:
@@ -144,6 +147,9 @@ jobs:
         run: |
           sed -i 's/\r$//' XSchem-roomdb/scripts/test_xschemrc_payload_var.sh
           bash XSchem-roomdb/scripts/test_xschemrc_payload_var.sh
+
+      - name: Check EM netlist and sch_path reuse (Door #44)
+        run: tclsh XSchem-roomdb/integrations/test_room_issue44.tcl
 
       - name: Cache Cap'n Proto (Linux)
         uses: actions/cache@v4

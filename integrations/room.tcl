@@ -486,7 +486,28 @@ proc room_find_hierarchy_sym {lookup} {
   return ""
 }
 
+# Door #44: EM lookalikes must go through materialize so .include and S-param
+# freshness are registered. A leftover cache/payload .sym is not enough.
+proc room_symbol_has_emmodel {lookup} {
+  foreach key [list $lookup [file tail $lookup]] {
+    if {$key eq "" || ![info exists ::room_symbol_index($key)]} {
+      continue
+    }
+    set dir [file dirname $::room_symbol_index($key)]
+    if {[llength [glob -nocomplain -directory $dir *.emmodel.room]] > 0} {
+      return 1
+    }
+  }
+  return 0
+}
+
 proc room_pick_symbol_file {lookup {paths {}} {maxdepth -1}} {
+  if {[room_symbol_has_emmodel $lookup]} {
+    set coreSym [room_resolve_symbol_file $lookup]
+    if {$coreSym ne "" && [file exists $coreSym] && [room_sym_file_looks_valid $coreSym]} {
+      return $coreSym
+    }
+  }
   set stock ""
   if {[info commands find_file_first_orig] ne ""} {
     set stock [find_file_first_orig $lookup $paths $maxdepth]
@@ -893,6 +914,74 @@ proc room_prepare_for_simulate {} {
 
 # Prefer in-process `xschem netlist` (ms). Batch `xschem -n` is a cold start and
 # was the multi-minute LibMan Simulate cost; keep it only as fallback.
+proc room_netlist_recorded_sch {nf} {
+  if {$nf eq "" || ![file exists $nf]} {
+    return ""
+  }
+  if {[catch {set fh [open $nf r]}]} {
+    return ""
+  }
+  set recorded ""
+  while {[gets $fh line] >= 0} {
+    if {[regexp {^\*\* sch_path:\s*(.+)$} $line -> path]} {
+      set recorded [string trim $path]
+      break
+    }
+  }
+  close $fh
+  return $recorded
+}
+
+proc room_netlist_matches_sch {nf sch} {
+  set recorded [room_netlist_recorded_sch $nf]
+  if {$recorded eq "" || $sch eq ""} {
+    return 0
+  }
+  return [string equal [file normalize $recorded] [file normalize $sch]]
+}
+
+proc room_after_xschem_netlist {} {
+  set d ""
+  if {[info commands room_xschem_orig] ne ""} {
+    catch {set d [room_xschem_orig get netlist_dir]}
+  } else {
+    catch {set d [xschem get netlist_dir]}
+  }
+  if {$d eq ""} {
+    global netlist_dir
+    if {[info exists netlist_dir]} {
+      set d $netlist_dir
+    }
+  }
+  set nf ""
+  if {[info commands room_xschem_orig] ne ""} {
+    catch {set nf [file join $d [room_xschem_orig get netlist_name fallback]]}
+  } else {
+    catch {set nf [file join $d [xschem get netlist_name fallback]]}
+  }
+  if {$nf ne "" && [file exists $nf]} {
+    room_inject_lookalike_spice_includes $nf
+    catch {room_fix_spice_for_ngspice $nf}
+  }
+}
+
+proc room_install_xschem_netlist_hook {} {
+  if {[info commands room_xschem_orig] ne ""} {
+    return
+  }
+  if {[info commands xschem] eq ""} {
+    return
+  }
+  rename xschem room_xschem_orig
+  proc xschem {args} {
+    set result [room_xschem_orig {*}$args]
+    if {[llength $args] >= 1 && [lindex $args 0] eq "netlist"} {
+      room_after_xschem_netlist
+    }
+    return $result
+  }
+}
+
 proc room_ensure_netlist {d {sch ""} {batch_err_var ""}} {
   set t0 [clock milliseconds]
   room_prepare_for_simulate
@@ -917,7 +1006,8 @@ proc room_ensure_netlist {d {sch ""} {batch_err_var ""}} {
   # Reuse previous spice when schematic file is unchanged (avoids ~30s netlist on WSL).
   set reused 0
   if {$nf ne "" && [file exists $nf] && [file exists $sch] \
-      && [file mtime $nf] >= [file mtime $sch] && [room_netlist_looks_valid $nf]} {
+      && [file mtime $nf] >= [file mtime $sch] && [room_netlist_looks_valid $nf] \
+      && [room_netlist_matches_sch $nf $sch]} {
     if {![catch {set fh [open $nf r]}]} {
       set prev [read $fh]
       close $fh
@@ -2625,6 +2715,7 @@ after idle {
   room_add_menu
   room_install_symbol_hooks
   room_install_abs_sym_path_hook
+  room_install_xschem_netlist_hook
   room_lock_install_hooks
   room_register_system_devices
   room_log_timing "startup idle: hooks done"
