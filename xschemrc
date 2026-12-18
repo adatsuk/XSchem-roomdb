@@ -42,10 +42,11 @@ append XSCHEM_LIBRARY_PATH :$::room_payload_dir
 append XSCHEM_LIBRARY_PATH :[file join $::XSCHEM_ROOT integrations qucs_symbols]
 # Schematics reference devices/lab_pin.sym — library root must be xschem_library/
 # (not the devices/ subdir alone, or devices/devices/lab_pin.sym is searched).
-foreach lib {
-  [file join $env(HOME) .local share xschem xschem_library]
-  [file join $::XSCHEM_ROOT xschem-src xschem_library]
-} {
+# Door #34: braces around [file join] made foreach iterate the literal words,
+# so devices/iopin.sym never landed on XSCHEM_LIBRARY_PATH.
+foreach lib [list \
+    [file join $env(HOME) .local share xschem xschem_library] \
+    [file join $::XSCHEM_ROOT xschem-src xschem_library]] {
   if {[file isdirectory $lib]} {
     append XSCHEM_LIBRARY_PATH :$lib
     append XSCHEM_LIBRARY_PATH :[file join $lib devices]

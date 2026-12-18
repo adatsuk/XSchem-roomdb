@@ -171,12 +171,12 @@ sync_xschem_native_tree() {
         case "$(basename "$dst")" in
           xschemrc)
             # Bump when LibMan-critical xschemrc settings change (colors, geometry, …).
-            grep -q 'room_sourced_user_xschemrc' "$dst" 2>/dev/null && return 0
+            grep -q 'Door #34: xschem_library path' "$dst" 2>/dev/null && return 0
             ;;
           room.tcl)
             # Bump this token when LibMan-critical room.tcl behavior changes so the
             # warm cache picks up the Windows tree without FORCE_XSCHEM_TREE_SYNC.
-            grep -q 'hierarchy sch copied' "$dst" 2>/dev/null && return 0
+            grep -q 'Door #34: lookalike dir+stub' "$dst" 2>/dev/null && return 0
             ;;
           *.sh|*.tcl|*.rc) return 0 ;;
         esac

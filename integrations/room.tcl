@@ -452,7 +452,10 @@ proc room_sym_file_looks_valid {path} {
   }
   set buf [read $fh 8192]
   close $fh
-  if {![regexp {K \{type=} $buf] && ![regexp {G \{type=netlist_commands} $buf]} {
+  # Lookalikes use K {em.lookalike=1 type=subcircuit ...} — not K {type=...}.
+  # Door #34: rejecting them made abs_sym_path miss the materialized .sym.
+  if {![regexp {K \{type=} $buf] && ![regexp {G \{type=netlist_commands} $buf]
+      && ![string match "*em.lookalike=1*" $buf]} {
     return 0
   }
   # Broken ROOM exports often mash format= and template= on one line.
@@ -1790,10 +1793,13 @@ proc room_register_symbol_key {key roompath} {
 # lab_pin.sym or devices/lab_pin.sym depending on export source.
 proc room_system_device_library_roots {} {
   set roots {}
-  foreach lib {
-    [file join $env(HOME) .local share xschem xschem_library]
-    [file join $::XSCHEM_ROOT xschem-src xschem_library]
-  } {
+  set home ""
+  if {[info exists ::env(HOME)]} {
+    set home $::env(HOME)
+  }
+  foreach lib [list \
+      [file join $home .local share xschem xschem_library] \
+      [file join $::XSCHEM_ROOT xschem-src xschem_library]] {
     if {[file isdirectory $lib]} {
       lappend roots [file normalize $lib]
     }
@@ -2028,6 +2034,38 @@ proc room_dirs_for_symbol_room {roompath} {
   return $dirs
 }
 
+# Door #34: stub schematic must list the same pins as the lookalike .sym
+# (Xschem compares symbol vs schematic pin names on netlist).
+proc room_lookalike_stub_sch {symbody} {
+  set body "v {xschem version=3.4.4 file_version=1.2}\nG {}\nK {em.lookalike_stub=1}\nV {}\nS {}\nE {}\n"
+  if {$symbody eq ""} {
+    return $body
+  }
+  set n 0
+  # Pin B-rects are layer 5; take name= from the attribute block.
+  # Parse line-by-line so Tcl brace matching is not confused by {…} in the .sym.
+  foreach line [split $symbody "\n"] {
+    set line [string trim $line]
+    if {![regexp {^B[[:space:]]+5[[:space:]]+(-?[0-9.]+)[[:space:]]+(-?[0-9.]+)[[:space:]]+(-?[0-9.]+)[[:space:]]+(-?[0-9.]+)} $line -> x1 y1 x2 y2]} {
+      continue
+    }
+    set a [string first "\{" $line]
+    set b [string last "\}" $line]
+    if {$a < 0 || $b <= $a} {
+      continue
+    }
+    set attrs [string range $line [expr {$a + 1}] [expr {$b - 1}]]
+    if {![regexp {name=([^[:space:]]+)} $attrs -> pname]} {
+      continue
+    }
+    incr n
+    set cx [expr {round(($x1 + $x2) / 2.0)}]
+    set cy [expr {round(($y1 + $y2) / 2.0)}]
+    append body "C \{devices/iopin.sym\} $cx $cy 0 0 \{name=p$n lab=$pname\}\n"
+  }
+  return $body
+}
+
 # Hierarchical type=subcircuit symbols need a sibling .sch for xschem descend/netlist.
 # Without it: Alert "Unable to open file: …/cell.sch" then empty .subckt and often SIG11
 # on the batch-netlist fallback.
@@ -2230,13 +2268,19 @@ proc room_materialize_symbol {symref} {
     }
     append snapped $rest
     set patched $snapped
+    # Door #34: ROOM lookalikes used to export direction=inout; Xschem wants dir=.
+    if {[regsub -all {direction=(inout|in|out|input|output)} $patched {dir=\1} patched]} {
+      set changed 1
+    }
     if {$changed && ![catch {set ofh [open $sym w]}]} {
       puts -nonewline $ofh $patched
       close $ofh
     }
+    set sbody $patched
   }
   if {$looks || [file exists $spice]} {
-    set stubbody "v {xschem version=3.4.4 file_version=1.2}\nG {}\nK {em.lookalike_stub=1}\nV {}\nS {}\nE {}\n"
+    # Door #34: lookalike dir+stub — one iopin per symbol pin so sch/sym pin counts match on netlist.
+    set stubbody [room_lookalike_stub_sch $sbody]
     set stubdirs [list [file dirname $sym]]
     if {![catch {set cursch [xschem get schname]}] && $cursch ne ""} {
       lappend stubdirs [file dirname [file normalize $cursch]]
