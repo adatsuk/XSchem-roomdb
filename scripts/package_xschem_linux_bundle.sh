@@ -73,27 +73,50 @@ bundle_matching_tcl_tk_scripts() {
   local dist="$1"
   local tcl_src="" tk_src=""
   local cand
-  for cand in \
-      /usr/share/tcltk/tcl8.6 \
-      /usr/lib/tcl8.6 \
-      /usr/local/lib/tcl8.6; do
-    if [[ -f "$cand/init.tcl" ]]; then
+  # Ubuntu/Debian: /usr/share/tcltk/{tcl,tk}8.6
+  # RHEL/Rocky 8:   /usr/share/{tcl,tk}8.6
+  if command -v tclsh >/dev/null 2>&1; then
+    cand="$(printf 'puts [info library]\n' | tclsh 2>/dev/null || true)"
+    if [[ -n "$cand" && -f "$cand/init.tcl" ]]; then
       tcl_src="$cand"
-      break
     fi
-  done
-  for cand in \
-      /usr/share/tcltk/tk8.6 \
-      /usr/lib/tk8.6 \
-      /usr/local/lib/tk8.6; do
+  fi
+  if [[ -z "$tcl_src" ]]; then
+    for cand in \
+        /usr/share/tcltk/tcl8.6 \
+        /usr/share/tcl8.6 \
+        /usr/lib/tcl8.6 \
+        /usr/lib64/tcl8.6 \
+        /usr/local/lib/tcl8.6; do
+      if [[ -f "$cand/init.tcl" ]]; then
+        tcl_src="$cand"
+        break
+      fi
+    done
+  fi
+  if [[ -n "$tcl_src" ]]; then
+    cand="${tcl_src%tcl8.6}tk8.6"
     if [[ -f "$cand/tk.tcl" ]]; then
       tk_src="$cand"
-      break
     fi
-  done
+  fi
+  if [[ -z "$tk_src" ]]; then
+    for cand in \
+        /usr/share/tcltk/tk8.6 \
+        /usr/share/tk8.6 \
+        /usr/lib/tk8.6 \
+        /usr/lib64/tk8.6 \
+        /usr/local/lib/tk8.6; do
+      if [[ -f "$cand/tk.tcl" ]]; then
+        tk_src="$cand"
+        break
+      fi
+    done
+  fi
   if [[ -z "$tcl_src" || -z "$tk_src" ]]; then
-    echo "WARNING: Tcl/Tk 8.6 script dirs not found on build host; bundle may break on newer distros (Door #16)" >&2
-    return 0
+    echo "ERROR: Tcl/Tk 8.6 script dirs not found on build host (Door #16)." >&2
+    echo "ERROR: looked for init.tcl / tk.tcl under tcltk/, /usr/share/tcl8.6, /usr/lib*" >&2
+    return 1
   fi
   mkdir -p "$dist/share/tcltk"
   rm -rf "$dist/share/tcltk/tcl8.6" "$dist/share/tcltk/tk8.6"
