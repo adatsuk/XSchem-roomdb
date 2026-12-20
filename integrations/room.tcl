@@ -1450,8 +1450,52 @@ proc room_install_title_hooks {} {
   }
 }
 
+proc room_pdk_is_locked {} {
+  if {[info exists ::env(DOOR_PDK_LOCKED)] && $::env(DOOR_PDK_LOCKED) eq "0"} {
+    return 0
+  }
+  return 1
+}
+
+proc room_path_under_pdk {path} {
+  if {$path eq ""} {
+    return 0
+  }
+  if {![info exists ::env(PDK_ROOT)] || $::env(PDK_ROOT) eq ""} {
+    return 0
+  }
+  set pdkRoot [file normalize $::env(PDK_ROOT)]
+  if {[info exists ::env(PDK)] && $::env(PDK) ne ""} {
+    set cand [file join $pdkRoot $::env(PDK)]
+    if {[file isdirectory $cand]} {
+      set pdkRoot [file normalize $cand]
+    }
+  }
+  set abs [file normalize $path]
+  set prefix "$pdkRoot/"
+  if {$abs eq $pdkRoot} {
+    return 1
+  }
+  return [string match -nocase "${prefix}*" "$abs"]
+}
+
+proc room_refuse_if_pdk_locked {path} {
+  if {![room_pdk_is_locked]} {
+    return 0
+  }
+  if {![room_path_under_pdk $path]} {
+    return 0
+  }
+  tk_messageBox -icon warning -title "PDK locked" -message \
+    "PDK is locked.\nOverwriting PDK symbols is at your own responsibility.\nUnlock the PDK from the PDK menu in the Door project tree to allow writes."
+  return 1
+}
+
 proc room_write {sch roompath} {
   room_ensure_loaded
+  if {[room_refuse_if_pdk_locked $roompath]} {
+    error "PDK is locked"
+  }
   room_lock_assert_writable $roompath
   if {![room_is_room_path $roompath]} {
     error "ROOM path must be .schematic.room or .symbol.room: $roompath"
@@ -1507,6 +1551,9 @@ proc room_file_save {} {
   }
   set roompath [room_resolve_roompath $sch]
   if {$roompath ne ""} {
+    if {[room_refuse_if_pdk_locked $roompath]} {
+      return
+    }
     room_set_binding $sch $roompath
     if {[catch {room_write $sch $roompath} err]} {
       tk_messageBox -icon error -message "ROOM save failed:\n$err"
@@ -1515,6 +1562,9 @@ proc room_file_save {} {
       room_log_launch "ROOM saved: $roompath"
       catch {room_refresh_window_title " (saved)"}
     }
+    return
+  }
+  if {[room_refuse_if_pdk_locked $sch]} {
     return
   }
   xschem save
@@ -1541,6 +1591,9 @@ proc room_file_saveas {} {
       {{Xschem symbol} {.sym}}
     }]
   if {$f eq ""} {
+    return
+  }
+  if {[room_refuse_if_pdk_locked $f]} {
     return
   }
   if {[room_is_room_path $f]} {
