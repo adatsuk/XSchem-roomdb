@@ -2,4 +2,4 @@
 # Update this file when syncing xschem-src/ to a new upstream/master commit.
 REPO=StefanSchippers/xschem
 BRANCH=master
-SHA=6742dd75cc3058c0e22d4c861f24b4e5d1f4a1cf
+SHA=e21a076c3f2de0c9360264219c7241e476522c87
