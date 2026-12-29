@@ -4011,7 +4011,7 @@ int Tcl_AppInit(Tcl_Interp *inter)
    /* if cli_opt_do_netlist=1 call load_schematic with 'reset_undo=0' avoiding call
       to tcl is_xschem_file that could change xctx->netlist_type to symbol */
    file_loaded = load_schematic(1, fname, cli_opt_do_netlist ? 0x19 : 1, 1);
-   if(cli_opt_do_netlist) if(!file_loaded) tcleval("exit 1");
+   if(!has_x || cli_opt_do_print || cli_opt_do_netlist) if(!file_loaded) tcleval("exit 1");
    if(cli_opt_do_netlist) set_modify(-1); /* set tab/window title */
    tclvareval("update_recent_file {", fname, "}", NULL);
  } else /* if(!cli_opt_filename[0]) */
@@ -4081,12 +4081,17 @@ int Tcl_AppInit(Tcl_Interp *inter)
      if(!has_x) {
        info("xschem: can not do a png export if no X11 present / Xserver running (check if DISPLAY set).\n");
      } else {
-       tcleval("tkwait visibility .drw");
+       tcleval("if {![winfo ismapped .drw]} {tkwait visibility .drw}");
        print_image();
      }
    }
    else {
-     tcleval("tkwait visibility .drw");
+     /* tcleval("if {![winfo ismapped .drw]} {tkwait visibility .drw}"); */
+     if(!has_x) {
+       int flags = 1;
+       if(tclgetboolvar("zoom_full_center")) flags |= 2;
+       zoom_full(0, 0, flags, 0.97);
+     }
      svg_draw();
    }
  }
